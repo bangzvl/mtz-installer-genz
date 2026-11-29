@@ -129,6 +129,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _themes.value.filter { it.sourceId == item.id }.forEach { old ->
                     File(old.filePath).delete()
                     old.previewPath?.let { File(it).delete() }
+                    old.extraPreviews.forEach { File(it).delete() }
                 }
                 update { listOf(theme) + it.filterNot { t -> t.sourceId == item.id } }
                 selectedId = theme.id
@@ -302,6 +303,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(theme: MtzTheme) {
         File(theme.filePath).delete()
         theme.previewPath?.let { File(it).delete() }
+        theme.extraPreviews.forEach { File(it).delete() }
         if (selectedId == theme.id) selectedId = null
         update { list -> list.filterNot { it.id == theme.id } }
         _messages.tryEmit("\"${theme.title}\" dihapus dari koleksi")
@@ -342,6 +344,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val previewBytes = meta.preview ?: item?.previewUrl?.let { CatalogRepository.downloadBytes(it) }
         val previewPath = previewBytes?.let { savePreview(ctx, id, it) }
+        val extraPreviews = meta.previews.drop(1).mapIndexedNotNull { i, bytes -> savePreview(ctx, "${id}_${i + 1}", bytes) }
 
         return MtzTheme(
             id = id,
@@ -352,6 +355,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             sizeBytes = dest.length(),
             filePath = dest.absolutePath,
             previewPath = previewPath,
+            extraPreviews = extraPreviews,
             addedAt = System.currentTimeMillis(),
             sourceId = item?.id,
         )

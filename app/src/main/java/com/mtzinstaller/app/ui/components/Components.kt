@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
@@ -350,6 +351,31 @@ fun QuickAction(icon: String, label: String, color: Color, onClick: () -> Unit) 
         ) { Text(icon, fontSize = 22.sp) }
         Spacer(Modifier.height(6.dp))
         Text(label, style = MtzType.Caption, color = MtzColors.Ink, maxLines = 1)
+    }
+}
+
+// ---------- Latar: cahaya lembut yang bergerak pelan ----------
+
+@Composable
+fun AmbientBlobs(modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "blobs")
+    val a by t.animateFloat(0f, 1f, infiniteRepeatable(tween(9000), RepeatMode.Reverse), label = "a")
+    val b by t.animateFloat(0f, 1f, infiniteRepeatable(tween(12000), RepeatMode.Reverse), label = "b")
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        drawCircle(
+            Brush.radialGradient(listOf(MtzColors.Blue.copy(alpha = 0.22f), Color.Transparent), center = Offset(w * (0.15f + 0.25f * a), h * 0.12f), radius = w * 0.75f),
+            radius = w * 0.75f, center = Offset(w * (0.15f + 0.25f * a), h * 0.12f),
+        )
+        drawCircle(
+            Brush.radialGradient(listOf(MtzColors.Pink.copy(alpha = 0.16f), Color.Transparent), center = Offset(w * (0.95f - 0.3f * b), h * (0.45f + 0.1f * a)), radius = w * 0.65f),
+            radius = w * 0.65f, center = Offset(w * (0.95f - 0.3f * b), h * (0.45f + 0.1f * a)),
+        )
+        drawCircle(
+            Brush.radialGradient(listOf(MtzColors.Neon.copy(alpha = 0.12f), Color.Transparent), center = Offset(w * (0.2f + 0.2f * b), h * 0.85f), radius = w * 0.55f),
+            radius = w * 0.55f, center = Offset(w * (0.2f + 0.2f * b), h * 0.85f),
+        )
     }
 }
 

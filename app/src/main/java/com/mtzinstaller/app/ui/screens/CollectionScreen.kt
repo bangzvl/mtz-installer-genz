@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.mtzinstaller.app.data.MtzTheme
 import com.mtzinstaller.app.ui.components.CountChip
 import com.mtzinstaller.app.ui.components.PillButton
+import com.mtzinstaller.app.ui.components.PhoneMockup
 import com.mtzinstaller.app.ui.components.ThemePreview
 import com.mtzinstaller.app.ui.components.formatSize
 import com.mtzinstaller.app.ui.components.neo
@@ -146,7 +147,7 @@ private fun CollectionRow(theme: MtzTheme, isActive: Boolean, onClick: () -> Uni
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ThemePreview(theme.previewPath, theme.title, accent, Modifier.size(46.dp).border(2.dp, MtzColors.Ink, CircleShape), CircleShape)
+        PhoneMockup(theme.previewPath, theme.title, accent, Modifier.width(28.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(theme.title, style = MtzType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)

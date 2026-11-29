@@ -40,6 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,7 +54,9 @@ import com.mtzinstaller.app.ui.components.NavTab
 import com.mtzinstaller.app.ui.components.PillButton
 import com.mtzinstaller.app.ui.components.SectionTitle
 import com.mtzinstaller.app.ui.components.Sticker
+import com.mtzinstaller.app.ui.components.PhoneMockup
 import com.mtzinstaller.app.ui.components.ThemePreview
+import com.mtzinstaller.app.ui.components.formatSize
 import com.mtzinstaller.app.ui.components.Ticker
 import com.mtzinstaller.app.ui.components.glass
 import com.mtzinstaller.app.ui.components.neo
@@ -242,52 +249,59 @@ private fun SpotlightCard(
     Box(
         modifier
             .fillMaxWidth()
-            .height(330.dp)
+            .height(300.dp)
             .neo(shape, shadow = accent)
             .clip(shape)
+            .background(Brush.linearGradient(listOf(lerp(accent, Color.White, 0.05f), lerp(accent, MtzColors.BlueDeep, 0.6f))))
             .clickable(onClick = onOpen),
     ) {
-        ThemePreview(theme.previewPath, theme.title, accent, Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color(0xE015161B)),
-            ),
-        )
-        // Label kiri atas
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.clip(CircleShape).background(MtzColors.Neon).padding(horizontal = 10.dp, vertical = 5.dp)) {
-                Text("✦ Sorotan", style = MtzType.Caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = MtzColors.Ink)
-            }
-            Spacer(Modifier.width(6.dp))
-            Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
-                Text(if (theme.version == "-") "MTZ" else "v${theme.version}", style = MtzType.Caption, color = MtzColors.Ink)
-            }
-        }
-        // Tombol vertikal kanan (gaya kartu di desain referensi)
-        Column(
-            Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            CircleIconButton(
-                if (theme.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                "Favorit", onToggleFavorite, container = Color.White.copy(alpha = 0.85f), tint = MtzColors.Pink, size = 42.dp,
-            )
-            Box(
-                Modifier.size(42.dp).clip(CircleShape).background(MtzColors.Orb).clickable(onClick = onInstall),
-                contentAlignment = Alignment.Center,
-            ) { Text("⚡", fontSize = 18.sp) }
-        }
-        Column(Modifier.align(Alignment.BottomStart).padding(18.dp).padding(end = 60.dp)) {
-            Text(theme.title, style = MtzType.Title.copy(fontSize = 26.sp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("oleh ${theme.author}", style = MtzType.Caption, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("🎨 Tema", "📦 ${com.mtzinstaller.app.ui.components.formatSize(theme.sizeBytes)}", "⚡ ${theme.installCount}x").forEach {
-                    Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
-                        Text(it, style = MtzType.Caption, color = Color.White)
+        // Ornamen lembut
+        Box(Modifier.size(240.dp).offset(x = 150.dp, y = (-60).dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)))
+        Box(Modifier.size(140.dp).offset(x = (-40).dp, y = 200.dp).clip(CircleShape).background(MtzColors.Neon.copy(alpha = 0.16f)))
+        Row(Modifier.fillMaxSize().padding(start = 18.dp, end = 14.dp, top = 16.dp, bottom = 16.dp)) {
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.clip(CircleShape).background(MtzColors.Neon).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                        Text("✦ Sorotan", style = MtzType.Caption.copy(fontWeight = FontWeight.Bold), color = MtzColors.Ink)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                        Text(if (theme.version == "-") "MTZ" else "v${theme.version}", style = MtzType.Caption, color = Color.White)
                     }
                 }
+                Spacer(Modifier.weight(1f))
+                Text(theme.title, style = MtzType.Title.copy(fontSize = 25.sp, lineHeight = 28.sp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("oleh ${theme.author}", style = MtzType.Caption, color = Color.White.copy(alpha = 0.8f), maxLines = 1)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("📦 ${formatSize(theme.sizeBytes)}", "⚡ ${theme.installCount}x").forEach {
+                        Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                            Text(it, style = MtzType.Caption, color = Color.White)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.clip(CircleShape).background(Color.White).clickable(onClick = onInstall).padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Pasang", style = MtzType.Label, color = MtzColors.Ink)
+                        Spacer(Modifier.width(6.dp))
+                        Text("⚡", fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    CircleIconButton(
+                        if (theme.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        "Favorit", onToggleFavorite, container = Color.White.copy(alpha = 0.2f), tint = Color.White, size = 40.dp,
+                    )
+                }
             }
+            // HP sungguhan berisi pratinjau tema
+            PhoneMockup(
+                theme.previewPath, theme.title, accent,
+                Modifier.padding(top = 4.dp).width(118.dp).rotate(5f),
+            )
         }
     }
 }
@@ -302,58 +316,38 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
 @Composable
 private fun FeatureCard(theme: MtzTheme, onOpen: () -> Unit, onToggleFavorite: () -> Unit) {
     val shape = RoundedCornerShape(26.dp)
-    Box(
+    val accent = accentFor(theme.id)
+    Column(
         Modifier
-            .width(184.dp)
-            .height(250.dp)
-            .neo(shape, shadow = accentFor(theme.id))
-            .clip(shape)
-            .clickable(onClick = onOpen),
+            .width(166.dp)
+            .glass(shape)
+            .clickable(onClick = onOpen)
+            .padding(8.dp),
     ) {
-        ThemePreview(theme.previewPath, theme.title, accentFor(theme.id), Modifier.fillMaxSize(), RoundedCornerShape(0.dp))
-        // Scrim bawah agar teks putih terbaca
         Box(
             Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.45f to Color.Transparent,
-                        1f to Color(0xCC0E1B3D),
-                    ),
-                ),
-        )
-        Row(Modifier.padding(10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.85f)).padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(if (theme.version == "-") "MTZ" else "v${theme.version}", style = MtzType.Caption.copy(fontSize = 11.sp), color = MtzColors.Ink)
-            }
-            Spacer(Modifier.weight(1f))
+                .fillMaxWidth()
+                .height(214.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.25f), accent.copy(alpha = 0.7f)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(120.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.35f)))
+            PhoneMockup(theme.previewPath, theme.title, accent, Modifier.width(88.dp))
             CircleIconButton(
                 if (theme.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                "Favorit",
-                onToggleFavorite,
-                container = Color.White.copy(alpha = 0.9f),
-                tint = MtzColors.Pink,
-                size = 34.dp,
+                "Favorit", onToggleFavorite,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                container = Color.White.copy(alpha = 0.9f), tint = MtzColors.Pink, size = 30.dp,
             )
+            Box(
+                Modifier.align(Alignment.TopStart).padding(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.9f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) { Text(if (theme.version == "-") "MTZ" else "v${theme.version}", style = MtzType.Caption.copy(fontSize = 10.sp), color = MtzColors.Ink) }
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
-            Text(
-                theme.title,
-                style = MtzType.Title.copy(fontSize = 19.sp, lineHeight = 22.sp),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "oleh ${theme.author}",
-                style = MtzType.Caption,
-                color = Color.White.copy(alpha = 0.85f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Spacer(Modifier.height(8.dp))
+        Text(theme.title, style = MtzType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+        Text("oleh ${theme.author}", style = MtzType.Caption, color = MtzColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
     }
 }
 
@@ -388,11 +382,7 @@ private fun RecentRow(theme: MtzTheme, onOpen: () -> Unit, onInstall: () -> Unit
         Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ThemePreview(
-            theme.previewPath, theme.title, accentFor(theme.id),
-            Modifier.size(48.dp).border(2.dp, Color.White, RoundedCornerShape(15.dp)),
-            RoundedCornerShape(15.dp),
-        )
+        PhoneMockup(theme.previewPath, theme.title, accentFor(theme.id), Modifier.width(30.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(theme.title, style = MtzType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)

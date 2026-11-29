@@ -20,6 +20,8 @@ object MtzParser {
         val version: String?,
         val description: String?,
         val preview: ByteArray?,
+        /** Hingga 3 gambar pratinjau (layar kunci, beranda, lainnya) untuk ditampilkan di mockup HP. */
+        val previews: List<ByteArray> = emptyList(),
     )
 
     class InvalidMtzException(message: String) : Exception(message)
@@ -51,14 +53,23 @@ object MtzParser {
                 runCatching { z.getInputStream(e).use { readXml(it) } }.getOrDefault(emptyMap())
             } ?: emptyMap()
 
-            val previewEntry = entries
+            val previewEntries = entries
                 .filter { e ->
                     !e.isDirectory &&
                         e.name.startsWith("preview/", ignoreCase = true) &&
                         imageExt.any { e.name.endsWith(it, ignoreCase = true) }
                 }
-                .minByOrNull { previewRank(it.name) }
-            val preview = previewEntry?.let { e -> z.getInputStream(e).use { it.readBytes() } }
+                .sortedBy { previewRank(it.name) }
+            // Ambil 1 gambar per jenis (layar kunci / beranda / ikon / lain) supaya tidak kembar
+            val picked = previewEntries
+                .groupBy { previewRank(it.name).first() }
+                .toSortedMap()
+                .values
+                .map { it.first() }
+                .let { kinds -> (kinds + previewEntries).distinct() }
+                .take(3)
+            val previews = picked.map { e -> z.getInputStream(e).use { it.readBytes() } }
+            val preview = previews.firstOrNull()
 
             Meta(
                 title = fields["title"],
@@ -66,6 +77,7 @@ object MtzParser {
                 version = fields["version"],
                 description = fields["description"],
                 preview = preview,
+                previews = previews,
             )
         }
     }

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mtzinstaller.app.data.ThemeInstaller
 import com.mtzinstaller.app.ui.components.FloatingNavBar
+import com.mtzinstaller.app.ui.components.AmbientBlobs
 import com.mtzinstaller.app.ui.components.DownloadOverlay
 import com.mtzinstaller.app.ui.components.InstallOverlay
 import com.mtzinstaller.app.ui.components.InstalledSuccessCard
@@ -118,6 +119,7 @@ fun MtzApp(vm: MainViewModel) {
         var tab by rememberSaveable { mutableStateOf(NavTab.Home) }
 
         Box(Modifier.fillMaxSize().background(MtzColors.Background)) {
+            AmbientBlobs(Modifier.fillMaxSize())
             when (tab) {
                 NavTab.Home -> HomeScreen(
                     themes = themes,

@@ -19,6 +19,8 @@ data class MtzTheme(
     val favorite: Boolean = false,
     /** id item katalog jika diunduh dari tab Jelajah */
     val sourceId: String? = null,
+    /** Gambar pratinjau tambahan (beranda, ikon) untuk digeser di mockup HP. */
+    val extraPreviews: List<String> = emptyList(),
 )
 
 /** Penyimpanan sederhana berbasis SharedPreferences + JSON. */
@@ -61,6 +63,7 @@ class ThemeStore(context: Context) {
         put("installCount", t.installCount)
         put("favorite", t.favorite)
         put("sourceId", t.sourceId ?: JSONObject.NULL)
+        put("extraPreviews", JSONArray(t.extraPreviews))
     }
 
     private fun fromJson(o: JSONObject) = MtzTheme(
@@ -77,6 +80,7 @@ class ThemeStore(context: Context) {
         installCount = o.optInt("installCount"),
         favorite = o.optBoolean("favorite"),
         sourceId = if (o.isNull("sourceId")) null else o.optString("sourceId"),
+        extraPreviews = o.optJSONArray("extraPreviews")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
     )
 
     private companion object {

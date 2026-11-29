@@ -1,5 +1,16 @@
 package com.mtzinstaller.app.ui.screens
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.Box
+import com.mtzinstaller.app.ui.components.PhoneMockup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,11 +77,7 @@ fun ThemeDetailSheet(
                 .padding(bottom = 20.dp)
                 .navigationBarsPadding(),
         ) {
-            ThemePreview(
-                theme.previewPath, theme.title, accentFor(theme.id),
-                Modifier.fillMaxWidth().height(300.dp).neo(RoundedCornerShape(24.dp), offset = 4.dp),
-                RoundedCornerShape(24.dp),
-            )
+            PhoneStage(theme)
             Spacer(Modifier.height(18.dp))
             Text(theme.title, style = MtzType.Title)
             Text("oleh ${theme.author}", style = MtzType.Body, color = MtzColors.Muted)
@@ -124,6 +131,63 @@ fun ThemeDetailSheet(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Batal", color = MtzColors.Ink) } },
             containerColor = MtzColors.Cream,
         )
+    }
+}
+
+/** Panggung bercahaya berisi mockup HP yang bisa digeser: layar kunci, beranda, ikon. */
+@Composable
+private fun PhoneStage(theme: MtzTheme) {
+    val accent = accentFor(theme.id)
+    val pages: List<String?> = (listOfNotNull(theme.previewPath) + theme.extraPreviews).ifEmpty { listOf(null) }
+    val labels = listOf("Layar kunci", "Beranda", "Lainnya")
+    val pager = rememberPagerState { pages.size }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.18f), accent.copy(alpha = 0.45f))))
+            .padding(vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // cahaya di belakang HP
+            Box(Modifier.size(260.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.7f), Color.Transparent))))
+            val phoneW = 168.dp
+            HorizontalPager(
+                pager,
+                pageSize = PageSize.Fixed(phoneW),
+                contentPadding = PaddingValues(horizontal = ((maxWidth - phoneW) / 2).coerceAtLeast(0.dp)),
+                pageSpacing = 18.dp,
+            ) { i ->
+                val distance = kotlin.math.abs((pager.currentPage - i) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                PhoneMockup(
+                    pages[i], theme.title, accent,
+                    Modifier
+                        .width(phoneW)
+                        .graphicsLayer {
+                            val sc = 1f - 0.12f * distance
+                            scaleX = sc; scaleY = sc
+                            alpha = 1f - 0.4f * distance
+                        },
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (pages.size > 1) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                pages.indices.forEach { i ->
+                    val on = i == pager.currentPage
+                    Box(
+                        Modifier.clip(CircleShape).background(if (on) MtzColors.Ink else Color.White.copy(alpha = 0.7f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) { Text(labels.getOrElse(i) { "Lainnya" }, style = MtzType.Caption, color = if (on) Color.White else MtzColors.Ink) }
+                }
+            }
+        } else {
+            Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.7f)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Text("Pratinjau di HP", style = MtzType.Caption, color = MtzColors.Ink)
+            }
+        }
     }
 }
 

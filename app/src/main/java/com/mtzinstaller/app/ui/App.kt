@@ -116,7 +116,7 @@ private fun Splash(onDone: () -> Unit) {
         Spacer(Modifier.weight(1f))
         Box(Modifier.scale(grow.value)) { Logo(136.dp) }
         Spacer(Modifier.height(26.dp))
-        Title("Temaku", size = 34)
+        Title("MTZet", size = 34)
         Spacer(Modifier.height(6.dp))
         Soft("Tema MTZ untuk HyperOS dan MIUI", size = 16)
         Spacer(Modifier.weight(1f))
@@ -282,7 +282,7 @@ private fun UnlockGuide(vm: MainViewModel) = Dialog(onDismissRequest = { vm.show
         Title("Buka kunci pemasangan", size = 21)
         if (vm.themeAppUpdated) {
             Soft("Update aplikasi Tema menutup pemasangan dari luar. Kembalikan ke versi pabrik, cukup sekali:", size = 15)
-            listOf("Buka info aplikasi Tema", "Tekan titik tiga di pojok kanan atas", "Pilih Copot pemasangan pembaruan", "Kembali ke Temaku").forEachIndexed { i, t ->
+            listOf("Buka info aplikasi Tema", "Tekan titik tiga di pojok kanan atas", "Pilih Copot pemasangan pembaruan", "Kembali ke MTZet").forEachIndexed { i, t ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.size(30.dp).clip(CircleShape).background(Mood.Info.bg), contentAlignment = Alignment.Center) { Strong("${i + 1}", size = 14) }
                     Strong(t, Modifier.weight(1f), size = 15)

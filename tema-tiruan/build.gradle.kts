@@ -15,6 +15,7 @@ android {
     flavorDimensions += "pintu"
     productFlavors {
         create("terbuka") { versionName = "3.0.5.6"; versionCode = 1; manifestPlaceholders["pintu"] = "true" }
+        create("hilang") { versionName = "4.0.0.1"; versionCode = 1; manifestPlaceholders["pintu"] = "false" }
         create("terkunci") { versionName = "3.0.6.8"; versionCode = 1; manifestPlaceholders["pintu"] = "false" }
     }
     compileOptions {

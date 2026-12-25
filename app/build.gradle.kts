@@ -12,8 +12,8 @@ android {
         applicationId = "com.bangzvl.pasangtema"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3-uji"
+        versionCode = 4
+        versionName = "0.4-uji"
     }
 
     buildTypes {
@@ -51,4 +51,5 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

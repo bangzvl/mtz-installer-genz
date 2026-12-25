@@ -12,6 +12,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.mtzinstaller.app.shell.ShellResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 
 /** Menyerahkan file .mtz ke aplikasi Tema bawaan Xiaomi (com.android.thememanager). */
@@ -21,7 +24,7 @@ object ThemeInstaller {
     private const val TESTER_ACTIVITY = "com.android.thememanager.ApplyThemeForScreenshot"
     private const val TESTER_ACTION = "com.android.thememanager.support3.0"
     private const val RESOURCE_TAB_ACTIVITY = "com.android.thememanager.ThemeResourceTabActivity"
-    private const val EXPORT_FOLDER = "Temaku"
+    private const val EXPORT_FOLDER = "MTZet"
     private val MTZ_MIME_TYPES = listOf(
         "application/vnd.miui.mtz",
         "application/x-mtz",
@@ -68,7 +71,7 @@ object ThemeInstaller {
 
     /**
      * Aplikasi Tema tidak bisa membaca folder privat aplikasi ini, jadi file disalin ke
-     * Download/Temaku lewat MediaStore (tanpa izin tambahan di Android 10+).
+     * Download/MTZet lewat MediaStore (tanpa izin tambahan di Android 10+).
      */
     fun exportToPublic(context: Context, theme: MtzTheme): Exported {
         val resolver = context.contentResolver
@@ -116,7 +119,7 @@ object ThemeInstaller {
      * Semua cara yang masuk akal di HP ini, dari yang paling langsung. Aplikasi Tema bisa terbuka tanpa
      * benar-benar memasang, jadi pengguna dapat mencoba cara berikutnya dari layar proses.
      */
-    fun routes(context: Context, exported: Exported, shellReady: Boolean, shell: suspend (List<String>) -> ShellResult): List<Route> {
+    fun routes(context: Context, theme: MtzTheme, mtz: File, exported: Exported, shellReady: Boolean, shell: suspend (List<String>) -> ShellResult): List<Route> {
         val pm = context.packageManager
         val out = mutableListOf<Route>()
         legacyTesterIntents(context, exported.path).forEachIndexed { i, intent ->
@@ -124,7 +127,8 @@ object ThemeInstaller {
                 out += Route("Langsung ${i + 1}") { if (start(context, intent)) null else "Aplikasi Tema menolak dibuka" }
             }
         }
-        if (shellReady) {
+        // Tanpa activity-nya, "am start" hanya menghasilkan "Error type 3"
+        if (shellReady && testerState(context) != TesterState.MISSING) {
             shellVariants(context, exported.path).forEachIndexed { i, cmd ->
                 out += Route("Lewat izin shell ${i + 1}") {
                     val r = shell(cmd)
@@ -134,10 +138,49 @@ object ThemeInstaller {
                 }
             }
         }
+        if (shellReady) out += Route("Koleksi aplikasi Tema") { addToLibrary(context, theme, mtz, shell) }
         MTZ_MIME_TYPES.map { viewIntent(exported.uri, it).setPackage(THEME_MANAGER) }
             .firstOrNull { it.resolveActivity(pm) != null }
             ?.let { open -> out += Route("Buka file") { if (start(context, open)) null else "Aplikasi Tema menolak file ini" } }
         return out
+    }
+
+    /** Menaruh tema di koleksi aplikasi Tema, memeriksa salinannya, lalu membuka halaman temanya. */
+    private suspend fun addToLibrary(context: Context, theme: MtzTheme, mtz: File, shell: suspend (List<String>) -> ShellResult): String? {
+        val base = context.getExternalFilesDir("koleksi") ?: return "Penyimpanan HP tidak siap"
+        val staged = withContext(Dispatchers.IO) { ThemeLibrary.stage(mtz, theme, base) }
+        val root = ThemeLibrary.REMOTE_ROOT
+        try {
+            listOf(listOf("mkdir", "-p", "$root/.data"), listOf("cp", "-R", "${base.absolutePath}/.data", "$root/")).forEach { cmd ->
+                val r = shell(cmd)
+                if (!r.ok) return "Koleksi aplikasi Tema tidak bisa ditulis: ${r.output.lineSequence().firstOrNull().orEmpty().take(160)}"
+            }
+            shell(listOf("chmod", "0660") + staged.files.keys.map { "$root/$it" })
+            val sums = shell(listOf("sha1sum") + staged.files.keys.map { "$root/$it" }).output
+            staged.files.forEach { (path, sum) -> if ("$sum  $root/$path" !in sums) return "Salinan tema tidak lengkap: ${path.substringAfter(".data/")}" }
+        } finally {
+            withContext(Dispatchers.IO) { base.deleteRecursively() }
+        }
+        // -S menutup aplikasi Tema dulu supaya koleksinya dibaca ulang
+        val open = shell(
+            listOf(
+                "am", "start", "-S", "-a", Intent.ACTION_VIEW, "-n", "$THEME_MANAGER/$THEME_MANAGER.module.detail.view.ThemeDetailActivity",
+                "-d", "ViewLocalResource://view.local.resource#${staged.themeId}", "--es", "REQUEST_RESOURCE_CODE", "theme", "--ei", "REQUEST_SOURCE_TYPE", "1",
+            ),
+        )
+        if (open.ok && "Error" !in open.output && "Exception" !in open.output) return null
+        return if (openThemeManager(context)) null else "Tema sudah ada di koleksi, tetapi aplikasi Tema tidak bisa dibuka"
+    }
+
+    /** Info teknis aplikasi Tema untuk laporan: activity, kode koleksi, dan nama kolom metadata (tanpa isinya). */
+    suspend fun shellReport(shell: suspend (List<String>) -> ShellResult): String {
+        val meta = "${ThemeLibrary.REMOTE_ROOT}/.data/meta"
+        val names = shell(listOf("dumpsys", "package", THEME_MANAGER)).output.lineSequence()
+            .mapNotNull { Regex("$THEME_MANAGER/(\\S*Activity\\S*)").find(it)?.groupValues?.get(1) }.distinct().take(60).joinToString("\n")
+        val codes = shell(listOf("ls", meta)).output.lineSequence().joinToString(" ")
+        val sample = shell(listOf("ls", "$meta/theme")).output.lineSequence().firstOrNull { it.endsWith(".mrm") }
+        val keys = sample?.let { f -> runCatching { JSONObject(shell(listOf("cat", "$meta/theme/$f")).output).keys().asSequence().joinToString(" ") }.getOrNull() }
+        return "-- Activity Tema (shell) --\n$names\n\n-- Koleksi --\n${codes.take(900)}\n\n-- Kolom metadata --\n${keys ?: "tidak ada contoh"}"
     }
 
     private fun shellVariants(context: Context, path: String): List<List<String>> {
@@ -192,7 +235,7 @@ object ThemeInstaller {
         return start(context, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** Membuka File Manager di folder Download/Temaku (best effort). */
+    /** Membuka File Manager di folder Download/MTZet (best effort). */
     fun openExportFolder(context: Context): Boolean {
         val folder = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2F$EXPORT_FOLDER")
         val viaFm = Intent(Intent.ACTION_VIEW).setDataAndType(folder, "vnd.android.document/directory")
@@ -227,7 +270,7 @@ object ThemeInstaller {
     fun diagnose(context: Context): String {
         val pm = context.packageManager
         val sb = StringBuilder()
-        sb.appendLine("== Temaku — laporan HP ==")
+        sb.appendLine("== MTZet — laporan HP ==")
         sb.appendLine("HP        : ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         sb.appendLine("Android   : ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         sb.appendLine("ROM       : ${Build.VERSION.INCREMENTAL}")

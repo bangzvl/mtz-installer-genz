@@ -22,7 +22,7 @@ data class ShellResult(val code: Int, val output: String) {
 internal fun runProcess(command: List<String>): ShellResult = try {
     val p = ProcessBuilder(command).redirectErrorStream(true).start()
     p.outputStream.close()
-    val out = p.inputStream.bufferedReader().use { it.readText() }.take(20_000)
+    val out = p.inputStream.bufferedReader().use { it.readText() }.take(400_000)
     ShellResult(p.waitFor(), out.trim())
 } catch (e: Exception) {
     ShellResult(-1, "Exception: ${e.message ?: e.javaClass.simpleName}")

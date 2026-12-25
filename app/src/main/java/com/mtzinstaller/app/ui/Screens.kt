@@ -90,7 +90,7 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
         header = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Title("Temaku")
+                    Title("MTZet")
                     Text("V${BuildConfig.VERSION_NAME}", color = C.Sub, fontSize = 14.sp, fontStyle = FontStyle.Italic)
                 }
                 val c = if (ready) C.GreenText else C.OrangeText
@@ -187,7 +187,7 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
                     when (vm.tester) {
                         ThemeInstaller.TesterState.USABLE -> "Terbuka untuk aplikasi lain"
                         ThemeInstaller.TesterState.LOCKED -> "Dikunci oleh aplikasi Tema"
-                        ThemeInstaller.TesterState.MISSING -> "Tidak ada di versi ini"
+                        ThemeInstaller.TesterState.MISSING -> if (vm.connected) "Tidak ada, memakai koleksi Tema" else "Tidak ada di versi ini"
                     },
                     lead = { Dot(if (direct) Mood.Good else Mood.Warn) },
                 ) { Chip(if (direct) "Terbuka" else if (vm.tester == ThemeInstaller.TesterState.LOCKED) "Terkunci" else "Tidak ada", if (direct) Mood.Good else Mood.Warn) }
@@ -226,13 +226,13 @@ fun LinkScreen(vm: MainViewModel) {
     val dev = "Buka Opsi pengembang" to "Tekan versi OS tujuh kali di menu Tentang ponsel."
     val wifi = "Nyalakan Proses debug nirkabel" to "Setelan, Setelan tambahan, Opsi pengembang. Wi-Fi harus menyala."
     val steps = when (state) {
-        LinkState.NOT_INSTALLED -> listOf("Pasang $name dari Play Store" to "Tekan tombol di bawah, lalu kembali ke sini.", "Sambungkan" to "Temaku membantu langkah berikutnya setelah $name terpasang.")
-        LinkState.NO_PERMISSION -> listOf("Tekan Sambungkan" to "$name sudah menyala.", "Izinkan Temaku" to "Setujui permintaan yang muncul.")
-        LinkState.DENIED -> listOf("Buka $name" to "Izin untuk Temaku pernah ditolak.", "Nyalakan izin Temaku" to "Cari daftar aplikasi yang diizinkan di dalam $name.")
+        LinkState.NOT_INSTALLED -> listOf("Pasang $name dari Play Store" to "Tekan tombol di bawah, lalu kembali ke sini.", "Sambungkan" to "MTZet membantu langkah berikutnya setelah $name terpasang.")
+        LinkState.NO_PERMISSION -> listOf("Tekan Sambungkan" to "$name sudah menyala.", "Izinkan MTZet" to "Setujui permintaan yang muncul.")
+        LinkState.DENIED -> listOf("Buka $name" to "Izin untuk MTZet pernah ditolak.", "Nyalakan izin MTZet" to "Cari daftar aplikasi yang diizinkan di dalam $name.")
         else -> listOf(
             dev, wifi,
             if (m == Method.SHIZUKU) "Pasangkan dengan kode" to "Masukkan kode dari menu itu ke notifikasi Shizuku." else "Masukkan kode ke iAdb" to "Kode ada di menu Proses debug nirkabel.",
-            if (m == Method.SHIZUKU) "Tekan Mulai, lalu kembali" to "Temaku langsung meminta izin saat Shizuku menyala." else "Jalankan iAdb, lalu kembali" to "Temaku langsung meminta izin saat iAdb menyala.",
+            if (m == Method.SHIZUKU) "Tekan Mulai, lalu kembali" to "MTZet langsung meminta izin saat Shizuku menyala." else "Jalankan iAdb, lalu kembali" to "MTZet langsung meminta izin saat iAdb menyala.",
         )
     }
     Page(
@@ -450,6 +450,7 @@ fun InstallScreen(vm: MainViewModel) {
     val s = vm.install ?: return
     var askRevert by remember { mutableStateOf(false) }
     val opened = s.phase == Phase.OPENED || s.phase == Phase.DONE
+    val clipboard = LocalClipboardManager.current
     Page(
         vm,
         header = { TopBar(vm, "Memasang ${s.theme.title}") },
@@ -464,7 +465,7 @@ fun InstallScreen(vm: MainViewModel) {
         },
         second = {
             Card(if (s.phase == Phase.FAILED) Tint.Red else Tint.Green, padding = listPadding) {
-                Item("File disiapkan", "Disalin ke Download/Temaku", lead = { Step(if (s.prepared) 2 else 1) })
+                Item("File disiapkan", "Disalin ke Download/MTZet", lead = { Step(if (s.prepared) 2 else 1) })
                 Divider()
                 Item("Buka aplikasi Tema", s.error ?: s.routeLabel?.let { "Cara: $it" }, lead = { if (s.phase == Phase.FAILED) Dot(Mood.Bad) else Step(if (opened) 2 else if (s.prepared) 1 else 0) })
                 Divider()
@@ -473,6 +474,16 @@ fun InstallScreen(vm: MainViewModel) {
                     if (s.phase == Phase.DONE) "Xiaomi bisa mengembalikannya sewaktu-waktu. Pasang ulang dari menu Penjaga." else "Setelah itu lihat layar utama dan layar kunci",
                     lead = { Step(if (s.phase == Phase.DONE) 2 else if (opened) 1 else 0) },
                 )
+            }
+            if (s.phase == Phase.OPENED || s.phase == Phase.FAILED) {
+                Section("Kalau tidak berhasil", Orange)
+                Card(padding = listPadding) {
+                    Item("Pasang wallpaper saja", "Tidak bergantung pada aplikasi Tema", onClick = { vm.applyWallpaper(s.theme) }, lead = { IconTile(Icons.Image, Tile.Pink) }) { Arrow() }
+                    Divider()
+                    Item("Buka aplikasi Tema", "Cari tema ini di koleksi kamu", onClick = { vm.openThemeApp() }, lead = { IconTile(Icons.Palette, Tile.Indigo) }) { Arrow() }
+                    Divider()
+                    Item("Salin laporan", "Tempel di chat supaya bisa diperbaiki", onClick = { vm.report { clipboard.setText(AnnotatedString(it)) } }, lead = { IconTile(Icons.Doc, Tile.Slate) }) { Arrow() }
+                }
             }
         },
         action = {
@@ -490,7 +501,6 @@ fun InstallScreen(vm: MainViewModel) {
                         else -> BigButton("Coba lagi", Icons.Sync) { vm.retryInstall() }
                     }
                     if (vm.connected && vm.themeAppUpdated) BigButton("Hapus update aplikasi Tema", Icons.Undo, primary = false) { askRevert = true }
-                    BigButton("Impor manual di aplikasi Tema", primary = false) { vm.openThemeApp() }
                 }
             }
         },
@@ -618,9 +628,9 @@ fun ToolsScreen(vm: MainViewModel) {
             }
             if (showLog) {
                 Card {
-                    BigButton("Salin laporan lengkap", Icons.Doc, primary = false) { clipboard.setText(AnnotatedString(vm.fullReport())); vm.say("Laporan disalin") }
+                    BigButton("Salin laporan lengkap", Icons.Doc, primary = false) { vm.report { clipboard.setText(AnnotatedString(it)) } }
                     Spacer(Modifier.height(8.dp))
-                    Soft("Laporan berisi tipe HP, versi sistem, versi aplikasi Tema, dan nama tema.")
+                    Soft("Laporan berisi tipe HP, versi sistem, info teknis aplikasi Tema, dan nama tema.")
                     Spacer(Modifier.height(14.dp))
                     Text(vm.logLines.takeLast(25).joinToString("\n").ifEmpty { "Belum ada aktivitas" }, color = C.Sub, fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace)
                 }
@@ -735,9 +745,9 @@ fun HelpScreen(vm: MainViewModel) = Page(
     second = {
         Section("Koneksi dan keamanan", Sky)
         Card(padding = listPadding) {
-            Answer("Apakah harus pakai Shizuku atau iAdb?", "Tidak. Temaku memasang langsung selama aplikasi Tema tidak menguncinya. Kalau terkunci, coba Buka kunci di Beranda dulu.")
+            Answer("Apakah harus pakai Shizuku atau iAdb?", "Tidak. MTZet memasang langsung selama aplikasi Tema tidak menguncinya. Kalau terkunci, coba Buka kunci di Beranda dulu.")
             Divider()
-            Answer("Shizuku atau iAdb mati sendiri", "Biasanya setelah HP dimulai ulang. Buka aplikasinya, nyalakan lagi, lalu kembali ke Temaku.")
+            Answer("Shizuku atau iAdb mati sendiri", "Biasanya setelah HP dimulai ulang. Buka aplikasinya, nyalakan lagi, lalu kembali ke MTZet.")
             Divider()
             Answer("iAdb gagal memasangkan", "Pastikan Wi-Fi menyala, lalu matikan dan nyalakan lagi Proses debug nirkabel.")
             Divider()
@@ -745,7 +755,7 @@ fun HelpScreen(vm: MainViewModel) = Page(
         }
         Section("Tentang aplikasi", Leaf)
         Card(Tint.Blue, padding = listPadding) {
-            Item("Temaku", "Versi ${BuildConfig.VERSION_NAME}", lead = { Logo(44.dp) })
+            Item("MTZet", "Versi ${BuildConfig.VERSION_NAME}", lead = { Logo(44.dp) })
             Divider()
             Item("Ikuti kami di Facebook", "Kabar versi baru dan tema", onClick = { vm.openUrl(MainViewModel.FACEBOOK) }, lead = { IconTile(Icons.People, Tile.Sky, 44.dp) }) { Arrow() }
         }

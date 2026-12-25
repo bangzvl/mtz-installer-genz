@@ -2,7 +2,9 @@ package com.mtzinstaller.app
 
 import com.mtzinstaller.app.data.MtzTheme
 import com.mtzinstaller.app.data.MtzTools
+import com.mtzinstaller.app.data.ThemeLibrary
 import com.mtzinstaller.app.data.ThemePart
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -73,5 +75,26 @@ class MtzToolsTest {
             assertTrue("Campuran &lt;1&gt;" in xml)
             assertTrue("<uiVersion>17</uiVersion>" in xml)
         }
+    }
+
+    @Test
+    fun libraryLinksPartsAndRecordsHashes() {
+        val src = file(desc, icons, lock, wall, "preview/preview_launcher_0.jpg" to byteArrayOf(3), "../jahat" to byteArrayOf(1))
+        val dir = File.createTempFile("koleksi", "").apply { delete() }
+        val st = ThemeLibrary.stage(src, theme("a", "A \"x\"", "Budi", src), dir, 5)
+        val root = File(dir, ".data")
+        val meta = JSONObject(File(root, "meta/theme/${st.themeId}.mrm").readText())
+        val subs = meta.getJSONArray("subResources").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        assertEquals(setOf("icons", "lockstyle", "wallpaper"), subs.map { it.getString("resourceCode") }.toSet())
+        subs.forEach { sub ->
+            val code = sub.getString("resourceCode")
+            val part = JSONObject(File(root, "meta/$code/${sub.getString("localId")}.mrm").readText())
+            assertEquals(ThemeLibrary.sha1(File(root, "content/$code/${sub.getString("localId")}.mrc")), part.getString("hash"))
+            assertEquals(st.themeId, part.getJSONArray("parentResources").getJSONObject(0).getString("localId"))
+        }
+        assertEquals(17, meta.getInt("platform"))
+        assertTrue(meta.getBoolean("isThirdParties"))
+        assertTrue(File(root, "preview/theme/${st.themeId}/preview_launcher_0.jpg").exists())
+        assertFalse(dir.walk().any { "jahat" in it.name || it.extension == "mra" })
     }
 }

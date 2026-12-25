@@ -20,6 +20,7 @@ import com.mtzinstaller.app.data.MtzTools
 import com.mtzinstaller.app.data.ThemeInstaller
 import com.mtzinstaller.app.data.ThemePart
 import com.mtzinstaller.app.data.ThemeStore
+import com.mtzinstaller.app.data.WallpaperSetter
 import com.mtzinstaller.app.shell.LinkState
 import com.mtzinstaller.app.shell.Method
 import com.mtzinstaller.app.shell.ShellResult
@@ -245,6 +246,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var install by mutableStateOf<InstallState?>(null)
         private set
     private var routes: List<ThemeInstaller.Route> = emptyList()
+    /** File yang benar-benar dipasang: tema utuh atau hasil saringan bagian. */
+    private var payload = File("")
     private var routeIndex by mutableIntStateOf(0)
 
     fun startInstall(theme: MtzTheme, parts: Set<ThemePart>? = null) {
@@ -259,21 +262,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // Tema utuh dikirim apa adanya, karena sebagian versi Tema menolak file yang diubah
                     val all = MtzTools.inspect(source)
                     all.broken?.let { error("File rusak: $it") }
-                    if (parts == null || parts == all.parts) {
-                        ThemeInstaller.exportToPublic(ctx, theme)
-                    } else {
-                        val tmp = File(ctx.cacheDir, "sebagian.mtz")
-                        try {
-                            MtzTools.filter(source, tmp, parts)
-                            ThemeInstaller.exportToPublic(ctx, theme.copy(filePath = tmp.absolutePath))
-                        } finally {
-                            tmp.delete()
-                        }
-                    }
+                    payload = if (parts == null || parts == all.parts) source else File(ctx.cacheDir, "sebagian.mtz").also { MtzTools.filter(source, it, parts) }
+                    ThemeInstaller.exportToPublic(ctx, theme.copy(filePath = payload.absolutePath))
                 }
-                log("Siapkan ${theme.title} di ${exported.path}")
+                log("Siapkan ${theme.title}, pintu lama: $tester")
                 install = install?.copy(prepared = true)
-                routes = ThemeInstaller.routes(ctx, exported, connected, ::shell)
+                routes = ThemeInstaller.routes(ctx, theme, payload, exported, connected, ::shell)
                 routeIndex = 0
                 runRoute()
             } catch (e: Exception) {
@@ -308,7 +302,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             last = err
             routeIndex++
         }
-        fail(last ?: if (connected) "Semua cara sudah dicoba" else "Aplikasi Tema mengunci pemasangan dari luar")
+        fail(
+            last ?: when {
+                connected -> "Semua cara sudah dicoba di aplikasi Tema versi $themeAppVersion"
+                tester == ThemeInstaller.TesterState.MISSING -> "Versi Tema $themeAppVersion tidak punya pintu pemasangan. Sambungkan Shizuku atau iAdb."
+                else -> "Aplikasi Tema mengunci pemasangan dari luar"
+            },
+        )
     }
 
     private fun fail(message: String) {
@@ -397,7 +397,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ThemeInstaller.openThemeManagerAppInfo(ctx)
     }
 
-    fun fullReport(): String = ThemeInstaller.diagnose(ctx) +
+    /** Memasang wallpaper saja lewat API resmi Android; bagian lain tema tidak ikut. */
+    fun applyWallpaper(theme: MtzTheme) = work("Memasang wallpaper…") {
+        val where = withContext(Dispatchers.IO) { WallpaperSetter.apply(ctx, File(theme.filePath)) }
+        log("Wallpaper ${theme.title}: ${where.joinToString()}")
+        say(if (where.isEmpty()) "Tema ini tidak berisi wallpaper biasa" else "Wallpaper terpasang di ${where.joinToString(" dan ")}")
+    }
+
+    /** Menyusun laporan lengkap, termasuk info aplikasi Tema lewat Shizuku/iAdb jika tersambung. */
+    fun report(onReady: (String) -> Unit) = work("Menyusun laporan…") {
+        val extra = if (connected) ThemeInstaller.shellReport(::shell) else "Tanpa Shizuku/iAdb"
+        onReady(fullReport() + "\n\n" + extra)
+        say("Laporan disalin. Tempel di chat.")
+    }
+
+    private fun fullReport(): String = ThemeInstaller.diagnose(ctx) +
         "\nKoneksi   : ${links.map { "${it.key.label} ${it.value}" }}, dipakai ${active?.label ?: "-"}\nVersi app : ${BuildConfig.VERSION_NAME}\n\n-- Aktivitas --\n" + logLines.joinToString("\n")
 
     private fun log(text: String) {

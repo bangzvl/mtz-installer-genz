@@ -57,7 +57,7 @@ def wait_for(label, seconds=90):
         blocked = [n[0] for n in seen if "responding" in n[0]]
         if blocked:
             print("Dialog sistem:", blocked)
-            if any("Temaku" in b for b in blocked):
+            if any("MTZet" in b for b in blocked):
                 sys.exit("Aplikasi tidak merespons")
             tap("Wait")
         time.sleep(1)
@@ -80,11 +80,11 @@ def sample(path):
         z.writestr("preview/preview_launcher_0.png", png(270, 585, (32, 110, 140)))
         z.writestr("icons", inner.getvalue())
         z.writestr("lockscreen", inner.getvalue())
-        z.writestr("wallpaper/default_wallpaper.jpg", b"x" * 2000)
+        z.writestr("wallpaper/default_wallpaper.jpg", png(540, 1170, (200, 90, 60)))
         z.writestr("com.android.systemui", inner.getvalue())
 
 
-adb("install", "-r", "Temaku-uji.apk")
+adb("install", "-r", "MTZet-uji.apk")
 adb("logcat", "-c")
 adb("shell", "am", "start", "-n", f"{PKG}/com.mtzinstaller.app.MainActivity")
 for _ in range(40):  # emulator yang baru menyala bisa lambat membuka aplikasi
@@ -164,7 +164,7 @@ for _ in range(30):
         break
     time.sleep(1)
 print("Diterima aplikasi Tema:", got)
-assert got and "isi=6" in got[0] and "/Download/Temaku/Contoh_Uji" in got[0], got
+assert got and "isi=6" in got[0] and "/Download/MTZet/Contoh_Uji" in got[0], got
 adb("shell", "input", "keyevent", "BACK")
 wait_for("Ya, tema sudah berubah")
 shot("9-konfirmasi")
@@ -174,7 +174,48 @@ shot("9-selesai")
 tap("Selesai")
 shot("9-beranda")
 print([n[0] for n in nodes() if n[0]])
-print(adb("shell", "ls", "-l", "/sdcard/Download/Temaku/"))
+print(adb("shell", "ls", "-l", "/sdcard/Download/MTZet/"))
+# HyperOS 4: pintu lama tidak ada. Shizuku asli dinyalakan, lalu tema harus masuk lewat koleksi aplikasi Tema
+adb("uninstall", "com.android.thememanager")
+print(adb("install", "-g", "alat-uji/tema-tiruan-hilang-debug.apk"))
+print(adb("install", "shizuku.apk"))
+lib = adb("shell", "pm", "path", "moe.shizuku.privileged.api").split("package:")[1].split("/base.apk")[0].strip()
+print("Shizuku:", adb("shell", f"{lib}/lib/x86_64/libshizuku.so")[-300:])
+time.sleep(3)
+open_home()
+tap("Terkunci")
+wait_for("Sambungkan")
+tap("Sambungkan", last=True)
+time.sleep(3)
+print("Dialog izin:", [n[0] for n in nodes() if n[0]])
+tap("Allow all the time")
+wait_for("Lanjut pilih tema")
+shot("10-shizuku")
+open_home()
+wait_for("Siap memasang tema")
+tap("Tema", last=True)
+tap("Contoh Uji", last=True)
+wait_for("Pasang semua")
+tap("Pasang semua")
+got = []
+for _ in range(40):
+    got = [n[0] for n in nodes() if n[0].startswith("KOLEKSI")]
+    if got:
+        break
+    time.sleep(1)
+print("Dibaca dari koleksi:", got)
+if not got:
+    print("Teks di layar:", [n[0] for n in nodes() if n[0]])
+assert got == ["KOLEKSI Contoh Uji: icons,lockstyle,statusbar,wallpaper"], got
+adb("shell", "input", "keyevent", "BACK")
+wait_for("Ya, tema sudah berubah")
+shot("11-koleksi")
+tap("Pasang wallpaper saja")
+time.sleep(4)
+wall = adb("shell", "dumpsys", "wallpaper")
+print("Wallpaper oleh:", re.findall(r"mCallingPackage=\S+|mBindSource=\S+|name=\S+", wall)[:4], adb("shell", "cmd", "wallpaper", "get-dim-amount")[:60])
+shot("12-wallpaper")
+
 adb("shell", "wm", "size", "2000x1400")
 adb("shell", "wm", "density", "240")
 time.sleep(4)

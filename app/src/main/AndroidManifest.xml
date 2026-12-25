@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
     <!-- Agar bisa mendeteksi aplikasi Tema bawaan MIUI/HyperOS (Android 11+) -->
     <queries>
         <package android:name="com.android.thememanager" />

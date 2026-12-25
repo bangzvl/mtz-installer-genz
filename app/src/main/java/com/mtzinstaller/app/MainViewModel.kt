@@ -113,8 +113,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var themeAppUpdated by mutableStateOf(false)
         private set
 
+    /** Tema bisa dipasang langsung, tanpa aplikasi tambahan. */
+    val direct: Boolean get() = tester == ThemeInstaller.TesterState.USABLE
+    val canInstall: Boolean get() = themeAppVersion != null && (direct || connected)
+
+    /** Panduan membuka kunci pemasangan lewat Setelan. */
+    var showUnlock by mutableStateOf(false)
+
     fun refresh() {
         val before = links
+        val wasLocked = themeAppVersion != null && !direct
         links = Method.entries.associateWith { it.state(ctx) }
         links.forEach { (m, st) -> if (before[m] != st) log("${m.label}: $st") }
         verified.retainAll { links[it] == LinkState.READY }
@@ -129,6 +137,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         themeAppVersion = ThemeInstaller.themeManagerVersion(ctx)
         tester = ThemeInstaller.testerState(ctx)
         themeAppUpdated = ThemeInstaller.isThemeManagerUpdated(ctx)
+        if (wasLocked && direct) {
+            showUnlock = false
+            log("Kunci terbuka di versi Tema $themeAppVersion")
+            say("Kunci terbuka. Tema bisa dipasang langsung.")
+        }
     }
 
     /** Memastikan perintah benar-benar bisa dijalankan, bukan hanya izinnya yang ada. */
@@ -295,7 +308,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             last = err
             routeIndex++
         }
-        fail(last ?: if (connected) "Semua cara sudah dicoba" else "Aplikasi Tema mengunci pemasangan. Hubungkan Shizuku atau iAdb lalu coba lagi.")
+        fail(last ?: if (connected) "Semua cara sudah dicoba" else "Aplikasi Tema mengunci pemasangan dari luar")
     }
 
     private fun fail(message: String) {

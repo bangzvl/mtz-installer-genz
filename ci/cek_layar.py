@@ -105,7 +105,7 @@ tap("Bantuan")
 shot("4-bantuan")
 adb("shell", "input", "keyevent", "BACK")
 time.sleep(1)
-tap("Terputus")
+tap("Tidak siap")
 shot("5-koneksi")
 tap("iAdb")
 shot("5-koneksi-iadb")
@@ -128,15 +128,54 @@ shot("6-detail")
 texts = [n[0] for n in nodes()]
 assert "Contoh Uji" in texts, texts
 assert "Layar kunci berisi skrip" in texts, texts
+
+
+def open_home():
+    adb("shell", "am", "force-stop", PKG)
+    adb("shell", "am", "start", "-n", f"{PKG}/com.mtzinstaller.app.MainActivity")
+    wait_for("Nanti saja")
+    tap("Nanti saja")
+
+
+# Aplikasi Tema versi terkunci: tanpa Shizuku harus muncul panduan buka kunci
+print(adb("install", "alat-uji/tema-tiruan-terkunci-debug.apk"))
+open_home()
+wait_for("Pemasangan terkunci")
+shot("7-terkunci")
+tap("Buka kunci")
+shot("7-panduan-kunci")
+adb("shell", "input", "keyevent", "BACK")
+
+# Aplikasi Tema versi terbuka: tema harus terkirim langsung, tanpa Shizuku atau iAdb
+print(adb("install", "-r", "-g", "alat-uji/tema-tiruan-terbuka-debug.apk"))
+open_home()
+wait_for("Siap memasang tema")
+shot("8-siap")
+tap("Tema", last=True)
+tap("Contoh Uji")
+wait_for("Pasang semua")
 tap("Pasang semua")
-time.sleep(4)
-shot("7-memasang")
+for _ in range(30):
+    got = [n[0] for n in nodes() if n[0].startswith("TIRUAN")]
+    if got:
+        break
+    time.sleep(1)
+print("Diterima aplikasi Tema:", got)
+assert got and "isi=6" in got[0] and "/Download/Temaku/Contoh_Uji" in got[0], got
+adb("shell", "input", "keyevent", "BACK")
+wait_for("Ya, tema sudah berubah")
+shot("9-konfirmasi")
+tap("Ya, tema sudah berubah")
+wait_for("Tema terpasang")
+shot("9-selesai")
+tap("Selesai")
+shot("9-beranda")
 print([n[0] for n in nodes() if n[0]])
 print(adb("shell", "ls", "-l", "/sdcard/Download/Temaku/"))
 adb("shell", "wm", "size", "2000x1400")
 adb("shell", "wm", "density", "240")
 time.sleep(4)
-shot("8-tablet")
+shot("9-tablet")
 crash = adb("logcat", "-d", "-b", "crash")
 if PKG in crash:
     print(crash)

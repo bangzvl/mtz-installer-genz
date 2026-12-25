@@ -96,6 +96,7 @@ fun PasangTemaApp(vm: MainViewModel) = MaterialTheme(darkColorScheme(primary = C
         vm.busy?.let { Busy(it) }
         AnimatedVisibility(splash, exit = fadeOut(tween(250))) { Splash { splash = false } }
     }
+    if (vm.showUnlock) UnlockGuide(vm)
     if (!splash && vm.showFollow && vm.busy == null && vm.screen == Screen.HOME) FollowPopup(vm)
 }
 
@@ -271,5 +272,29 @@ fun Confirm(title: String, body: String, yes: String, onYes: () -> Unit, onClose
         Soft(body, size = 15)
         BigButton(yes) { onClose(); onYes() }
         BigButton("Batal", primary = false, onClick = onClose)
+    }
+}
+
+/** Membuka kunci pemasangan tanpa aplikasi tambahan, dengan mengembalikan aplikasi Tema ke versi pabrik. */
+@Composable
+private fun UnlockGuide(vm: MainViewModel) = Dialog(onDismissRequest = { vm.showUnlock = false }) {
+    Column(Modifier.widthIn(max = 420.dp).cardLook(Tint.Plain, 30.dp).verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Title("Buka kunci pemasangan", size = 21)
+        if (vm.themeAppUpdated) {
+            Soft("Update aplikasi Tema menutup pemasangan dari luar. Kembalikan ke versi pabrik, cukup sekali:", size = 15)
+            listOf("Buka info aplikasi Tema", "Tekan titik tiga di pojok kanan atas", "Pilih Copot pemasangan pembaruan", "Kembali ke Temaku").forEachIndexed { i, t ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(Mood.Info.bg), contentAlignment = Alignment.Center) { Strong("${i + 1}", size = 14) }
+                    Strong(t, Modifier.weight(1f), size = 15)
+                }
+            }
+            Soft("Tema yang sedang dipakai mungkin kembali ke bawaan. Matikan update otomatis di GetApps supaya tidak terkunci lagi. Cara ini tidak berhasil di semua HP.")
+            BigButton("Buka info aplikasi Tema") { vm.openThemeAppInfo() }
+        } else {
+            Soft("Aplikasi Tema di HP ini sudah versi pabrik dan tetap mengunci pemasangan. Pilihan yang tersisa adalah Shizuku atau iAdb, atau impor manual jika menunya ada.", size = 15)
+            BigButton("Impor manual di aplikasi Tema") { vm.showUnlock = false; vm.openThemeApp() }
+        }
+        BigButton("Pakai Shizuku atau iAdb", primary = false) { vm.showUnlock = false; vm.open(Screen.LINK) }
+        BigButton("Tutup", primary = false) { vm.showUnlock = false }
     }
 }

@@ -25,12 +25,18 @@ jobs:
       - name: Test dan build APK
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :tema-tiruan:assembleDebug --stacktrace
+          mkdir alat-uji && cp tema-tiruan/build/outputs/apk/*/debug/*.apk alat-uji/
           cp app/build/outputs/apk/debug/app-debug.apk Temaku-uji.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Temaku-uji
           path: Temaku-uji.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alat-uji
+          path: alat-uji
+          retention-days: 3
 
   cek-layar:
     needs: build
@@ -40,6 +46,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Temaku-uji
+      - uses: actions/download-artifact@v4
+        with:
+          name: alat-uji
+          path: alat-uji
       - name: Nyalakan KVM
         run: |
           pip install --break-system-packages -q pillow
@@ -71,7 +81,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: pasang-tema-uji
-      JUDUL: Temaku 0.2 (versi uji)
+      JUDUL: Temaku 0.3 (versi uji)
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -82,7 +92,7 @@ jobs:
           Versi uji aplikasi Temaku untuk HyperOS dan MIUI. Pemasangan tema belum teruji di HP Xiaomi.
 
           1. Unduh **Temaku-uji.apk** dan pasang di HP.
-          2. Sambungkan Shizuku atau iAdb dari layar Koneksi.
+          2. Jika Beranda menulis Pemasangan terkunci, tekan Buka kunci dan ikuti langkahnya. Shizuku atau iAdb hanya cadangan.
           3. Pilih file .mtz, tekan Pasang, lalu tekan Terapkan di aplikasi Tema.
           CATATAN
           if gh release view "$TAG" >/dev/null 2>&1; then

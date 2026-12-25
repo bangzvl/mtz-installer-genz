@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -83,10 +81,10 @@ private const val REVERT_TEXT = "Aplikasi Tema dikembalikan ke versi pabrik. Tem
 // ---------- 1. Beranda ----------
 @Composable
 fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
-    val direct = vm.tester == ThemeInstaller.TesterState.USABLE
+    val direct = vm.direct
     val hasThemes = vm.themeAppVersion != null
-    val ready = hasThemes && (direct || vm.connected)
-    val via = (vm.active ?: vm.preferred).label
+    val ready = vm.canInstall
+    val via = if (direct) "Langsung" else vm.active?.label
     Page(
         vm,
         header = {
@@ -95,14 +93,14 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
                     Title("Temaku")
                     Text("V${BuildConfig.VERSION_NAME}", color = C.Sub, fontSize = 14.sp, fontStyle = FontStyle.Italic)
                 }
-                val c = if (vm.connected) C.GreenText else C.RedText
+                val c = if (ready) C.GreenText else C.OrangeText
                 Row(
                     Modifier.height(48.dp).clip(CircleShape).background(Color(0xFF1B1C24)).border(1.dp, c.copy(alpha = 0.4f), CircleShape)
                         .clickable(role = Role.Button) { vm.open(Screen.LINK) }.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(c))
-                    Text(if (vm.connected) via else "Terputus", color = c, fontSize = 15.sp)
+                    Text(via ?: if (hasThemes) "Terkunci" else "Tidak siap", color = c, fontSize = 15.sp)
                 }
                 Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { vm.open(Screen.HELP) }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Help, "Bantuan", Modifier.size(28.dp), tint = C.Ink)
@@ -111,10 +109,10 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
         },
         first = {
             // Ponsel sengaja menonjol di atas kartu, seperti di prototipe
-            Box(Modifier.padding(top = 22.dp)) {
+            Box {
                 Row(
-                    Modifier.fillMaxWidth().cardLook(Tint.Violet, 28.dp).clickable(role = Role.Button) { vm.open(Screen.LINK) }
-                        .heightIn(min = 80.dp).padding(start = 20.dp, end = 122.dp, top = 14.dp, bottom = 14.dp),
+                    Modifier.align(Alignment.BottomStart).padding(top = 22.dp).fillMaxWidth().cardLook(Tint.Violet, 28.dp).clickable(role = Role.Button) { vm.open(Screen.LINK) }
+                        .heightIn(min = 90.dp).padding(start = 20.dp, end = 122.dp, top = 14.dp, bottom = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -123,10 +121,8 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
                     }
                     Arrow()
                 }
-                Box(Modifier.matchParentSize()) {
-                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).requiredSize(116.dp, 112.dp).offset(y = (-16).dp).clipToBounds()) {
-                        Phone(null, 80.dp, 13f, Modifier.align(Alignment.TopCenter).padding(top = 12.dp).wrapContentHeight(Alignment.Top, unbounded = true))
-                    }
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).size(116.dp, 112.dp).clipToBounds()) {
+                    Phone(null, 80.dp, 13f, Modifier.align(Alignment.TopCenter).padding(top = 12.dp).wrapContentHeight(Alignment.Top, unbounded = true))
                 }
             }
             Card(if (ready) Tint.Green else Tint.Red, padding = PaddingValues(20.dp)) {
@@ -140,27 +136,38 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
                             when {
                                 !hasThemes -> "Aplikasi Tema tidak ada"
                                 ready -> "Siap memasang tema"
-                                else -> "Belum tersambung"
+                                else -> "Pemasangan terkunci"
                             },
                             size = 21,
                         )
-                        Soft(if (vm.connected) "Lewat $via" else "Shizuku atau iAdb diperlukan", size = 15)
+                        Soft(
+                            when {
+                                direct -> "Langsung, tanpa aplikasi tambahan"
+                                via != null -> "Lewat $via"
+                                hasThemes -> "Oleh aplikasi Tema versi ${vm.themeAppVersion}"
+                                else -> "Diperlukan untuk memasang .mtz"
+                            },
+                            size = 15,
+                        )
                         Soft(
                             when {
                                 !hasThemes -> "Aplikasi ini hanya untuk HP Xiaomi, Redmi, dan POCO."
                                 ready -> "Pilih file, lalu tekan Terapkan."
-                                else -> "Sambungkan dulu untuk memasang tema."
+                                else -> "Buka kuncinya sekali dari Setelan."
                             },
                         )
                     }
                 }
                 Timeline(
-                    listOf("Koneksi" to if (vm.connected) "Tersambung" else "Terputus", "Pilih file" to if (ready) "Berikutnya" else "Nanti", "Terapkan" to "Nanti"),
-                    if (vm.connected) 1 else 0,
+                    listOf("Buka kunci" to if (ready) "Selesai" else "Berikutnya", "Pilih file" to if (ready) "Berikutnya" else "Nanti", "Terapkan" to "Nanti"),
+                    if (ready) 1 else 0,
                 )
             }
             if (ready || !hasThemes) BigButton("Pilih file .mtz", Icons.Folder, onClick = pick)
-            else BigButton("Sambungkan", Icons.Sync) { vm.open(Screen.LINK) }
+            else {
+                BigButton("Buka kunci", Icons.Lock) { vm.showUnlock = true }
+                BigButton("Pilih file .mtz", Icons.Folder, primary = false, onClick = pick)
+            }
         },
         second = {
             vm.lastInstalled?.let { t ->
@@ -171,10 +178,6 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
             }
             Section("Syarat pemasangan", Leaf)
             Card(padding = listPadding) {
-                Item("Izin $via", if (vm.connected) "Sudah diberikan" else "Belum tersambung", lead = { Dot(if (vm.connected) Mood.Good else Mood.Bad) }) {
-                    Chip(if (vm.connected) "Aktif" else "Mati", if (vm.connected) Mood.Good else Mood.Bad)
-                }
-                Divider()
                 Item("Aplikasi Tema", vm.themeAppVersion?.let { "Versi $it" } ?: "Tidak ditemukan", lead = { Dot(if (hasThemes) Mood.Good else Mood.Bad) }) {
                     Chip(if (hasThemes) "Siap" else "Tidak ada", if (hasThemes) Mood.Good else Mood.Bad)
                 }
@@ -183,11 +186,18 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
                     "Pintu pemasangan",
                     when (vm.tester) {
                         ThemeInstaller.TesterState.USABLE -> "Terbuka untuk aplikasi lain"
-                        ThemeInstaller.TesterState.LOCKED -> "Dikunci, dicoba lewat $via"
+                        ThemeInstaller.TesterState.LOCKED -> "Dikunci oleh aplikasi Tema"
                         ThemeInstaller.TesterState.MISSING -> "Tidak ada di versi ini"
                     },
                     lead = { Dot(if (direct) Mood.Good else Mood.Warn) },
                 ) { Chip(if (direct) "Terbuka" else if (vm.tester == ThemeInstaller.TesterState.LOCKED) "Terkunci" else "Tidak ada", if (direct) Mood.Good else Mood.Warn) }
+                Divider()
+                Item(
+                    "Shizuku atau iAdb",
+                    vm.active?.let { "${it.label} tersambung" } ?: "Cadangan jika terkunci",
+                    onClick = { vm.open(Screen.LINK) },
+                    lead = { if (vm.connected) Dot(Mood.Good) else IconTile(Icons.Wifi, Tile.Slate, 32.dp) },
+                ) { Chip(if (vm.connected) "Aktif" else "Opsional", if (vm.connected) Mood.Good else Mood.Info) }
             }
         },
     )
@@ -227,7 +237,7 @@ fun LinkScreen(vm: MainViewModel) {
     }
     Page(
         vm,
-        header = { TopBar(vm, "Koneksi") },
+        header = { TopBar(vm, "Koneksi", if (vm.direct) "Tidak diperlukan, HP ini bisa memasang langsung" else "Opsional, dipakai jika pemasangan terkunci") },
         first = {
             Pills(Method.entries.map { it.label }, tab, fill = true) { tab = it }
             Hero(
@@ -476,7 +486,7 @@ fun InstallScreen(vm: MainViewModel) {
                 Phase.DONE -> BigButton("Selesai", Icons.Check) { vm.open(Screen.HOME) }
                 Phase.FAILED -> {
                     when {
-                        !vm.connected -> BigButton("Sambungkan Shizuku atau iAdb", Icons.Sync) { vm.open(Screen.LINK) }
+                        !vm.canInstall && vm.themeAppVersion != null -> BigButton("Buka kunci", Icons.Lock) { vm.showUnlock = true }
                         else -> BigButton("Coba lagi", Icons.Sync) { vm.retryInstall() }
                     }
                     if (vm.connected && vm.themeAppUpdated) BigButton("Hapus update aplikasi Tema", Icons.Undo, primary = false) { askRevert = true }
@@ -510,7 +520,7 @@ fun GuardScreen(vm: MainViewModel) {
                     Phone(t, 90.dp, 6f, artSpot(50.dp, 18.dp))
                     Badge(Icons.Shield, 78.dp, Modifier.align(Alignment.BottomEnd).padding(16.dp))
                 },
-                foot = { Tag("Lewat ${(vm.active ?: vm.preferred).label}", C.GreenText) },
+                foot = { Tag(vm.active?.takeIf { !vm.direct }?.let { "Lewat ${it.label}" } ?: "Tanpa root", C.GreenText) },
             ) {
                 Chip("Manual", Mood.Warn)
                 Title(t?.title ?: "Belum ada tema", size = 22)
@@ -598,7 +608,7 @@ fun ToolsScreen(vm: MainViewModel) {
                         when {
                             !vm.themeAppUpdated -> vm.say("Tidak ada update yang bisa dihapus")
                             vm.connected -> ask = true
-                            else -> vm.openThemeAppInfo()
+                            else -> vm.showUnlock = true
                         }
                     },
                     lead = { IconTile(Icons.Palette, Tile.Indigo) },
@@ -725,6 +735,8 @@ fun HelpScreen(vm: MainViewModel) = Page(
     second = {
         Section("Koneksi dan keamanan", Sky)
         Card(padding = listPadding) {
+            Answer("Apakah harus pakai Shizuku atau iAdb?", "Tidak. Temaku memasang langsung selama aplikasi Tema tidak menguncinya. Kalau terkunci, coba Buka kunci di Beranda dulu.")
+            Divider()
             Answer("Shizuku atau iAdb mati sendiri", "Biasanya setelah HP dimulai ulang. Buka aplikasinya, nyalakan lagi, lalu kembali ke Temaku.")
             Divider()
             Answer("iAdb gagal memasangkan", "Pastikan Wi-Fi menyala, lalu matikan dan nyalakan lagi Proses debug nirkabel.")

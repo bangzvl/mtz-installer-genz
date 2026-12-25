@@ -15,13 +15,16 @@ Cabang `pasang-tema` ini terpisah dari MTZ Installer gen Z di `main`, dan bisa t
 
 ## Cara kerja
 1. File disalin ke `Download/Temaku`.
-2. Aplikasi mencoba `ApplyThemeForScreenshot` milik aplikasi Tema. Jika dikunci, perintah yang sama dicoba lewat izin shell.
+2. Aplikasi membuka `ApplyThemeForScreenshot` milik aplikasi Tema secara langsung, tanpa aplikasi tambahan.
+   Jika dikunci, pengguna dipandu membuka kuncinya, atau memakai Shizuku/iAdb sebagai cadangan.
 3. Pengguna menekan Terapkan di aplikasi Tema.
 
 Pintu ini tidak resmi, jadi hasilnya bergantung pada versi aplikasi Tema.
 
 ## Build
 Setiap push dibangun oleh GitHub Actions. Setelah uji layar lolos, APK terbit di **Releases** dengan tag `pasang-tema-uji`.
-Lokal: JDK 17, Android SDK 35, lalu `./gradlew testDebugUnitTest assembleDebug`.
+Lokal: JDK 17, Android SDK 35, lalu `./gradlew :app:testDebugUnitTest :app:assembleDebug`.
 
 Modul `iadb/` berisi kode penghubung resmi iAdb (lisensi MIT, lihat `iadb/LICENSE`).
+
+`tema-tiruan/` adalah pengganti aplikasi Tema untuk uji di emulator, dan tidak ikut dirilis.

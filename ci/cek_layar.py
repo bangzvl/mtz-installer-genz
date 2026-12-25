@@ -42,8 +42,27 @@ def tap(label, last=False):
             return
         adb("shell", "input", "swipe", "500", "1500", "500", "900", "300")
         time.sleep(1)
+    print("Teks di layar:", [n[0] or n[1] for n in nodes() if n[0] or n[1]])
     shot("galat")
     sys.exit(f"Tidak menemukan: {label}")
+
+
+def wait_for(label, seconds=90):
+    """Menunggu teks muncul; menutup dialog "tidak merespons" milik sistem emulator jika ada."""
+    end = time.time() + seconds
+    while time.time() < end:
+        seen = nodes()
+        if any(label in (n[0], n[1]) for n in seen):
+            return
+        blocked = [n[0] for n in seen if "responding" in n[0]]
+        if blocked:
+            print("Dialog sistem:", blocked)
+            if any("Pasang Tema" in b for b in blocked):
+                sys.exit("Aplikasi tidak merespons")
+            tap("Wait")
+        time.sleep(1)
+    print("Teks di layar:", [n[0] or n[1] for n in nodes() if n[0] or n[1]])
+    sys.exit(f"Tidak muncul: {label}")
 
 
 def png(w, h, rgb):
@@ -74,7 +93,7 @@ for _ in range(40):  # emulator yang baru menyala bisa lambat membuka aplikasi
     time.sleep(0.5)
 time.sleep(1)
 shot("0-splash")
-time.sleep(6)
+wait_for("Nanti saja")
 shot("1-popup")
 tap("Nanti saja")
 shot("2-beranda")
@@ -99,7 +118,7 @@ if not m:
     sys.exit("File contoh tidak terindeks")
 print(adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-t", "application/octet-stream", "-d", f"content://media/external/file/{m[1]}",
           "--grant-read-uri-permission", "-n", f"{PKG}/com.mtzinstaller.app.MainActivity"))
-time.sleep(5)
+wait_for("Layar kunci berisi skrip")
 shot("6-detail")
 texts = [n[0] for n in nodes()]
 assert "Contoh Uji" in texts, texts

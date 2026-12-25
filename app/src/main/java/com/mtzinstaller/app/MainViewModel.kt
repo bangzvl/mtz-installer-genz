@@ -43,7 +43,8 @@ data class InstallState(
     val theme: MtzTheme,
     val phase: Phase = Phase.WORKING,
     val prepared: Boolean = false,
-    val partCount: Int = 0,
+    /** Bagian yang dipilih; null = seluruh tema. */
+    val parts: Set<ThemePart>? = null,
     val routeLabel: String? = null,
     val hasNext: Boolean = false,
     val error: String? = null,
@@ -216,7 +217,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startInstall(theme: MtzTheme, parts: Set<ThemePart>? = null) {
         if (install?.phase == Phase.WORKING) return
-        install = InstallState(theme, partCount = parts?.size ?: 0)
+        install = InstallState(theme, parts = parts)
         open(Screen.INSTALL)
         viewModelScope.launch {
             try {
@@ -247,6 +248,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 fail(e.localizedMessage ?: e.javaClass.simpleName)
             }
         }
+    }
+
+    /** Mengulang dari awal dengan bagian yang sama seperti pilihan pengguna. */
+    fun retryInstall() {
+        install?.let { startInstall(it.theme, it.parts) }
     }
 
     fun tryNextRoute() {

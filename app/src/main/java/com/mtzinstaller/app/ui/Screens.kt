@@ -433,9 +433,9 @@ fun InstallScreen(vm: MainViewModel) {
                 Phase.FAILED -> {
                     when {
                         !vm.connected -> BigButton("Hubungkan Shizuku", Icons.Sync) { vm.open(Screen.LINK) }
-                        vm.themeAppUpdated -> BigButton("Hapus update aplikasi Tema", Icons.Undo) { askRevert = true }
-                        else -> BigButton("Coba lagi", Icons.Sync) { vm.startInstall(s.theme) }
+                        else -> BigButton("Coba lagi", Icons.Sync) { vm.retryInstall() }
                     }
+                    if (vm.connected && vm.themeAppUpdated) BigButton("Hapus update aplikasi Tema", Icons.Undo, primary = false) { askRevert = true }
                     BigButton("Impor manual di aplikasi Tema", primary = false) { vm.openThemeApp() }
                 }
             }

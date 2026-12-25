@@ -57,7 +57,7 @@ def wait_for(label, seconds=90):
         blocked = [n[0] for n in seen if "responding" in n[0]]
         if blocked:
             print("Dialog sistem:", blocked)
-            if any("Pasang Tema" in b for b in blocked):
+            if any("Temaku" in b for b in blocked):
                 sys.exit("Aplikasi tidak merespons")
             tap("Wait")
         time.sleep(1)
@@ -84,7 +84,7 @@ def sample(path):
         z.writestr("com.android.systemui", inner.getvalue())
 
 
-adb("install", "-r", "Pasang-Tema-uji.apk")
+adb("install", "-r", "Temaku-uji.apk")
 adb("logcat", "-c")
 adb("shell", "am", "start", "-n", f"{PKG}/com.mtzinstaller.app.MainActivity")
 for _ in range(40):  # emulator yang baru menyala bisa lambat membuka aplikasi
@@ -107,6 +107,11 @@ adb("shell", "input", "keyevent", "BACK")
 time.sleep(1)
 tap("Terputus")
 shot("5-koneksi")
+tap("iAdb")
+shot("5-koneksi-iadb")
+dump = adb("shell", "dumpsys", "package", PKG)
+for need in ("com.iadb.helper.permission.API", "com.iadb.IadbProvider", "rikka.shizuku.ShizukuProvider"):
+    assert need in dump, f"Belum terdaftar: {need}"
 
 sample("contoh.mtz")
 adb("push", "contoh.mtz", "/sdcard/Download/contoh.mtz")
@@ -127,7 +132,7 @@ tap("Pasang semua")
 time.sleep(4)
 shot("7-memasang")
 print([n[0] for n in nodes() if n[0]])
-print(adb("shell", "ls", "-l", "/sdcard/Download/PasangTema/"))
+print(adb("shell", "ls", "-l", "/sdcard/Download/Temaku/"))
 adb("shell", "wm", "size", "2000x1400")
 adb("shell", "wm", "density", "240")
 time.sleep(4)

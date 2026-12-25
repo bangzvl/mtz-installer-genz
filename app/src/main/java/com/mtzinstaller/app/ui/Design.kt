@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -32,8 +34,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -148,17 +152,56 @@ fun Card(
     content = content,
 )
 
-/** Kartu besar dengan ilustrasi di kanan. */
+/** Kartu besar: teks di kiri, gambar menonjol di kanan dan terpotong tepi kartu seperti di prototipe. */
 @Composable
-fun Hero(tint: Tint, art: @Composable () -> Unit, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Row(
-    Modifier.fillMaxWidth().cardLook(tint)
-        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-        .heightIn(min = 160.dp).padding(18.dp),
-    verticalAlignment = Alignment.CenterVertically,
+fun Hero(
+    tint: Tint,
+    room: Dp = 138.dp,
+    minHeight: Dp = 204.dp,
+    onClick: (() -> Unit)? = null,
+    art: @Composable BoxScope.() -> Unit,
+    foot: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) = Box(
+    Modifier.fillMaxWidth().cardLook(tint, 28.dp)
+        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
 ) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
-    Spacer(Modifier.width(14.dp))
-    art()
+    Box(Modifier.matchParentSize(), content = art)
+    Column(Modifier.fillMaxWidth().heightIn(min = minHeight).padding(20.dp).padding(end = room), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { foot() }
+    }
+}
+
+/** Menempatkan gambar yang lebih tinggi dari kartunya di kanan atas. */
+fun BoxScope.artSpot(end: Dp, top: Dp): Modifier =
+    Modifier.align(Alignment.TopEnd).padding(end = end, top = top).wrapContentHeight(Alignment.Top, unbounded = true)
+
+/** Tiga langkah seperti di kartu status prototipe. [done] = jumlah langkah yang sudah selesai. */
+@Composable
+fun Timeline(steps: List<Pair<String, String>>, done: Int) = Box(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.weight(4f).height(2.dp).background(Color(0xFF2F5A45)))
+        Spacer(Modifier.weight(1f))
+    }
+    Row(Modifier.fillMaxWidth()) {
+        steps.forEachIndexed { i, (title, detail) ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val (fill, line) = when {
+                    i < done -> C.Green to C.Green
+                    i == done -> Color(0xFF17382A) to Color(0xFF22C55E)
+                    else -> Color(0xFF2B2D36) to Color(0xFF6B7180)
+                }
+                Box(Modifier.size(26.dp).clip(CircleShape).background(fill).border(2.dp, line, CircleShape), contentAlignment = Alignment.Center) {
+                    if (i < done) Icon(Icons.Check, null, Modifier.size(15.dp), tint = Color.White)
+                }
+                Spacer(Modifier.height(8.dp))
+                Strong(title, size = 14, maxLines = 1)
+                Soft(detail, size = 13, maxLines = 1)
+            }
+        }
+    }
 }
 
 @Composable
@@ -280,39 +323,73 @@ fun rememberPicture(path: String?): ImageBitmap? {
     return bmp
 }
 
-/** Ponsel kecil berisi pratinjau asli dari file .mtz, atau gambar bawaan jika tidak ada. */
+/** Ponsel berisi pratinjau asli dari file .mtz, atau gambar bawaan seperti di prototipe jika tidak ada. */
 @Composable
-fun Phone(theme: MtzTheme?, width: Dp, tilt: Float = 0f) {
+fun Phone(theme: MtzTheme?, width: Dp, tilt: Float = 0f, modifier: Modifier = Modifier, fade: Float = 1f) {
     val picture = rememberPicture(theme?.previewPath)
-    val shape = RoundedCornerShape(width * 0.17f)
+    val small = width < 50.dp
+    val shape = RoundedCornerShape(width * (if (small) 0.22f else 0.18f))
     Box(
-        Modifier.rotate(tilt).size(width, width * 2.05f).clip(shape)
+        modifier.rotate(tilt).alpha(fade).size(width, width * (if (small) 1.65f else 2.08f))
+            .then(if (small) Modifier else Modifier.shadow(16.dp, shape)).clip(shape)
             .background(Brush.linearGradient(listOf(Color(0xFF2B2A5E), Color(0xFF8F3F66))))
-            .border(if (width < 60.dp) 2.dp else 3.dp, Color(0xFFE8EAF4), shape),
+            .border(if (small) 2.dp else 3.dp, Color(0xFFE8EAF4), shape),
     ) {
-        if (picture != null) {
-            Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            Canvas(Modifier.fillMaxSize()) {
-                val w = size.width
-                drawCircle(Color(0xFFFF9B54), w * 0.2f, Offset(w / 2, w * 0.5f))
-                val colors = listOf(Color(0xFFFFD6A8), Color(0xFFFF6B5E), Color(0xFF8D86E8))
-                val s = w * 0.17f
-                repeat(6) { i ->
-                    drawRoundRect(
-                        colors[(i + i / 3) % 3],
-                        Offset(w * 0.17f + (i % 3) * w * 0.245f, size.height * 0.62f + (i / 3) * w * 0.25f), Size(s, s), CornerRadius(s * 0.32f),
-                    )
-                }
-            }
-        }
+        if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else PhoneArt(small)
+        if (!small) Box(Modifier.align(Alignment.TopCenter).padding(top = width * 0.08f).size(width * 0.24f, width * 0.055f).clip(CircleShape).background(Color(0xFF08090D)))
+    }
+}
+
+private val iconColors = listOf(Color(0xFFFFD6A8), Color(0xFFFF6B5E), Color(0xFF8D86E8))
+
+@Composable
+private fun PhoneArt(small: Boolean) = Canvas(Modifier.fillMaxSize()) {
+    val w = size.width
+    val sun = Color(0xFFFF9B54)
+    if (small) {
+        drawCircle(sun, w * 0.24f, Offset(w / 2, w * 0.48f))
+        repeat(3) { i -> drawRoundRect(iconColors[i], Offset(w * (0.18f + 0.235f * i), size.height - w * 0.36f), Size(w * 0.17f, w * 0.17f), CornerRadius(w * 0.05f)) }
+        return@Canvas
+    }
+    val center = Offset(w / 2, w * 0.47f)
+    drawCircle(Brush.radialGradient(listOf(sun.copy(alpha = 0.55f), Color.Transparent), center, w * 0.42f), w * 0.42f, center)
+    drawCircle(sun, w * 0.2f, center)
+    val s = w * 0.135f
+    val step = w * 0.21f
+    fun icon(i: Int, x: Float, y: Float) = drawRoundRect(iconColors[(i + i / 4) % 3], Offset(x, y), Size(s, s), CornerRadius(s * 0.32f))
+    repeat(8) { i -> icon(i, w * 0.117f + (i % 4) * step, w * 0.84f + (i / 4) * step) }
+    val dock = Size(3 * s + 4 * w * 0.035f, s + 2 * w * 0.035f)
+    val at = Offset((w - dock.width) / 2, size.height - dock.height - w * 0.1f)
+    drawRoundRect(Color.White.copy(alpha = 0.2f), at, dock, CornerRadius(s * 0.55f))
+    repeat(3) { i -> icon(i + 1, at.x + w * 0.035f + i * (s + w * 0.035f), at.y + w * 0.035f) }
+}
+
+/** Lingkaran berikon di atas ponsel (Penjaga, Cadangkan). */
+@Composable
+fun Badge(icon: ImageVector, size: Dp, modifier: Modifier = Modifier) = Box(
+    modifier.size(size).clip(CircleShape).background(Tile.Green.brush).border(3.dp, Color.White, CircleShape), contentAlignment = Alignment.Center,
+) { Icon(icon, null, Modifier.size(size * 0.54f), tint = Color.White) }
+
+@Composable
+fun BakArt(modifier: Modifier = Modifier) = Box(modifier.size(124.dp, 104.dp)) {
+    Column(Modifier.size(56.dp, 66.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF5B4A45)), Arrangement.Center, Alignment.CenterHorizontally) {
+        Icon(Icons.Doc, null, Modifier.size(28.dp), tint = Color.White)
+        Text(".bak", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+    Column(
+        Modifier.align(Alignment.BottomEnd).size(70.dp, 82.dp).clip(RoundedCornerShape(17.dp)).background(Brush.linearGradient(listOf(Color(0xFFC2410C), Color(0xFF9A3412))))
+            .border(2.dp, Color.White, RoundedCornerShape(17.dp)),
+        Arrangement.Center, Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Doc, null, Modifier.size(36.dp), tint = Color.White)
+        Text(".mtz", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-fun AppLogo(@DrawableRes id: Int, name: String, white: Boolean) = Image(
+fun AppLogo(@DrawableRes id: Int, name: String, white: Boolean, modifier: Modifier = Modifier) = Image(
     painterResource(id), "Logo $name",
-    Modifier.size(92.dp).clip(RoundedCornerShape(26.dp)).background(if (white) Color.White else Color(0xFF4555B7)),
+    modifier.size(96.dp).clip(RoundedCornerShape(26.dp)).background(if (white) Color.White else Color(0xFF4555B7)),
 )
 
 @Composable
@@ -325,7 +402,7 @@ fun FileArt(label: String) = Column(
 }
 
 @Composable
-fun StackArt() = Box(Modifier.size(118.dp, 116.dp)) {
+fun StackArt(modifier: Modifier = Modifier) = Box(modifier.size(118.dp, 116.dp)) {
     listOf(Triple(Tile.Violet, Icons.Font, 0), Triple(Tile.Pink, Icons.Image, 1), Triple(Tile.Indigo, Icons.Apps, 2)).forEach { (tile, icon, i) ->
         val shape = RoundedCornerShape(15.dp)
         Box(

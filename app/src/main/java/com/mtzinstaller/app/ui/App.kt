@@ -115,7 +115,7 @@ private fun Splash(onDone: () -> Unit) {
         Spacer(Modifier.weight(1f))
         Box(Modifier.scale(grow.value)) { Logo(136.dp) }
         Spacer(Modifier.height(26.dp))
-        Title("Pasang Tema", size = 34)
+        Title("Temaku", size = 34)
         Spacer(Modifier.height(6.dp))
         Soft("Tema MTZ untuk HyperOS dan MIUI", size = 16)
         Spacer(Modifier.weight(1f))
@@ -184,8 +184,16 @@ private fun TabButton(vm: MainViewModel, tab: Tab, modifier: Modifier) {
         modifier.clip(RoundedCornerShape(28.dp)).clickable(role = Role.Tab) { vm.open(tab.screen) }.semantics { selected = on }.padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.clip(CircleShape).background(if (on) Color(0xFF35428F) else Color.Transparent).padding(horizontal = 14.dp, vertical = 3.dp)) {
-            Icon(tab.icon, null, Modifier.size(26.dp), tint = color)
+        Box {
+            Box(Modifier.clip(CircleShape).background(if (on) Color(0xFF35428F) else Color.Transparent).padding(horizontal = 14.dp, vertical = 3.dp)) {
+                Icon(tab.icon, null, Modifier.size(26.dp), tint = color)
+            }
+            val fresh = if (tab.screen == Screen.THEMES) vm.themes.count { it.lastInstalledAt == null } else 0
+            if (fresh > 0) {
+                Box(Modifier.align(Alignment.TopEnd).heightIn(min = 18.dp).widthIn(min = 18.dp).clip(CircleShape).background(C.Blue).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                    Text("$fresh", color = Color.White, fontSize = 11.sp, lineHeight = 14.sp)
+                }
+            }
         }
         Text(tab.label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }

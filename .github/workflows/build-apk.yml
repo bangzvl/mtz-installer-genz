@@ -26,11 +26,11 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk Pasang-Tema-uji.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Temaku-uji.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Pasang-Tema-uji
-          path: Pasang-Tema-uji.apk
+          name: Temaku-uji
+          path: Temaku-uji.apk
 
   cek-layar:
     needs: build
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Pasang-Tema-uji
+          name: Temaku-uji
       - name: Nyalakan KVM
         run: |
           pip install --break-system-packages -q pillow
@@ -71,23 +71,24 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: pasang-tema-uji
+      JUDUL: Temaku 0.2 (versi uji)
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Pasang-Tema-uji
+          name: Temaku-uji
       - name: Terbitkan versi uji
         run: |
           cat > catatan.md <<'CATATAN'
-          Versi uji aplikasi Pasang Tema untuk HyperOS dan MIUI. Pemasangan tema belum teruji di HP Xiaomi.
+          Versi uji aplikasi Temaku untuk HyperOS dan MIUI. Pemasangan tema belum teruji di HP Xiaomi.
 
-          1. Unduh **Pasang-Tema-uji.apk** dan pasang di HP.
-          2. Hubungkan Shizuku dari layar Koneksi.
+          1. Unduh **Temaku-uji.apk** dan pasang di HP.
+          2. Sambungkan Shizuku atau iAdb dari layar Koneksi.
           3. Pilih file .mtz, tekan Pasang, lalu tekan Terapkan di aplikasi Tema.
           CATATAN
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
-            gh release edit "$TAG" --notes-file catatan.md --prerelease
+            gh release edit "$TAG" --title "$JUDUL" --notes-file catatan.md --prerelease
           else
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "Pasang Tema 0.1 (versi uji)" --notes-file catatan.md --prerelease --latest=false
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "$JUDUL" --notes-file catatan.md --prerelease --latest=false
           fi
-          gh release upload "$TAG" Pasang-Tema-uji.apk --clobber
+          gh release upload "$TAG" Temaku-uji.apk --clobber

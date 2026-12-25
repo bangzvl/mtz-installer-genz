@@ -1,21 +1,21 @@
-# Pasang Tema (versi uji)
+# Temaku (versi uji)
 
-Aplikasi Android untuk memasang tema **.mtz** di HyperOS dan MIUI, dengan bantuan **Shizuku**.
+Aplikasi Android untuk memasang tema **.mtz** di HyperOS dan MIUI, dengan bantuan **Shizuku** atau **iAdb**.
 Cabang `pasang-tema` ini terpisah dari MTZ Installer gen Z di `main`, dan bisa terpasang berdampingan.
 
 ## Yang sudah berfungsi di kode
-- Menghubungkan Shizuku atau root
+- Menghubungkan Shizuku atau iAdb
 - Mengimpor .mtz (pilih file, Buka dengan, Bagikan) dan memeriksa isinya
 - Memasang semua atau sebagian tema lewat aplikasi Tema bawaan, dengan beberapa cara yang dicoba bergantian
 - Menggabungkan bagian dari beberapa tema menjadi .mtz baru
 - Menghapus update aplikasi Tema (setelah konfirmasi) dan menyalin laporan aktivitas
 
 ## Belum ada
-- Dukungan iAdb, penjaga otomatis, ubah .bak ke .mtz, dan pencadangan tema aktif
+- Penjaga otomatis, ubah .bak ke .mtz, dan pencadangan tema aktif
 
 ## Cara kerja
-1. File disalin ke `Download/PasangTema`.
-2. Aplikasi mencoba `ApplyThemeForScreenshot` milik aplikasi Tema. Jika dikunci, perintah yang sama dicoba lewat shell Shizuku.
+1. File disalin ke `Download/Temaku`.
+2. Aplikasi mencoba `ApplyThemeForScreenshot` milik aplikasi Tema. Jika dikunci, perintah yang sama dicoba lewat izin shell.
 3. Pengguna menekan Terapkan di aplikasi Tema.
 
 Pintu ini tidak resmi, jadi hasilnya bergantung pada versi aplikasi Tema.
@@ -23,3 +23,5 @@ Pintu ini tidak resmi, jadi hasilnya bergantung pada versi aplikasi Tema.
 ## Build
 Setiap push dibangun oleh GitHub Actions. Setelah uji layar lolos, APK terbit di **Releases** dengan tag `pasang-tema-uji`.
 Lokal: JDK 17, Android SDK 35, lalu `./gradlew testDebugUnitTest assembleDebug`.
+
+Modul `iadb/` berisi kode penghubung resmi iAdb (lisensi MIT, lihat `iadb/LICENSE`).

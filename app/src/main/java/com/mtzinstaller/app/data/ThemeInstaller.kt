@@ -21,7 +21,7 @@ object ThemeInstaller {
     private const val TESTER_ACTIVITY = "com.android.thememanager.ApplyThemeForScreenshot"
     private const val TESTER_ACTION = "com.android.thememanager.support3.0"
     private const val RESOURCE_TAB_ACTIVITY = "com.android.thememanager.ThemeResourceTabActivity"
-    private const val EXPORT_FOLDER = "PasangTema"
+    private const val EXPORT_FOLDER = "Temaku"
     private val MTZ_MIME_TYPES = listOf(
         "application/vnd.miui.mtz",
         "application/x-mtz",
@@ -68,7 +68,7 @@ object ThemeInstaller {
 
     /**
      * Aplikasi Tema tidak bisa membaca folder privat aplikasi ini, jadi file disalin ke
-     * Download/PasangTema lewat MediaStore (tanpa izin tambahan di Android 10+).
+     * Download/Temaku lewat MediaStore (tanpa izin tambahan di Android 10+).
      */
     fun exportToPublic(context: Context, theme: MtzTheme): Exported {
         val resolver = context.contentResolver
@@ -192,7 +192,7 @@ object ThemeInstaller {
         return start(context, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** Membuka File Manager di folder Download/PasangTema (best effort). */
+    /** Membuka File Manager di folder Download/Temaku (best effort). */
     fun openExportFolder(context: Context): Boolean {
         val folder = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2F$EXPORT_FOLDER")
         val viaFm = Intent(Intent.ACTION_VIEW).setDataAndType(folder, "vnd.android.document/directory")
@@ -227,7 +227,7 @@ object ThemeInstaller {
     fun diagnose(context: Context): String {
         val pm = context.packageManager
         val sb = StringBuilder()
-        sb.appendLine("== Pasang Tema — laporan HP ==")
+        sb.appendLine("== Temaku — laporan HP ==")
         sb.appendLine("HP        : ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         sb.appendLine("Android   : ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         sb.appendLine("ROM       : ${Build.VERSION.INCREMENTAL}")
@@ -280,6 +280,7 @@ object ThemeInstaller {
     /** Aplikasi pembantu yang dikenal (untuk deteksi & tombol "Pasang dengan aplikasi lain"). */
     val HELPER_APPS = listOf(
         "moe.shizuku.privileged.api" to "Shizuku",
+        "com.iadb.helper" to "iAdb",
         "dev.glorioustr.mtzstudio" to "HyperOS MTZ Studio",
         "com.guffyapps.mtzinstallerpro" to "MTZ Installer Pro",
     )

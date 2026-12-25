@@ -12,8 +12,8 @@ android {
         applicationId = "com.bangzvl.pasangtema"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1-uji"
+        versionCode = 2
+        versionName = "0.2-uji"
     }
 
     buildTypes {
@@ -45,7 +45,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    // Akses shell lewat Shizuku (tanpa root)
+    // Akses shell lewat Shizuku atau iAdb (tanpa root)
+    implementation(project(":iadb"))
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     debugImplementation("androidx.compose.ui:ui-tooling")

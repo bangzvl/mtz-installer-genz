@@ -2,22 +2,30 @@ package com.mtzinstaller.app.ui
 
 import android.os.Build
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,14 +45,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.mtzinstaller.app.BuildConfig
 import com.mtzinstaller.app.MainViewModel
 import com.mtzinstaller.app.Phase
@@ -55,7 +68,6 @@ import com.mtzinstaller.app.data.ThemeInstaller
 import com.mtzinstaller.app.data.ThemePart
 import com.mtzinstaller.app.shell.LinkState
 import com.mtzinstaller.app.shell.Method
-import com.mtzinstaller.app.shell.ShellBridge
 
 private val Sky = Color(0xFF38BDF8)
 private val Orange = Color(0xFFFB923C)
@@ -72,15 +84,16 @@ private const val REVERT_TEXT = "Aplikasi Tema dikembalikan ke versi pabrik. Tem
 @Composable
 fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
     val direct = vm.tester == ThemeInstaller.TesterState.USABLE
-    val ready = vm.themeAppVersion != null && (direct || vm.connected)
-    val via = if (vm.method == Method.ROOT) "Root" else "Shizuku"
+    val hasThemes = vm.themeAppVersion != null
+    val ready = hasThemes && (direct || vm.connected)
+    val via = (vm.active ?: vm.preferred).label
     Page(
         vm,
         header = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Title("Pasang Tema")
-                    Soft("Versi ${BuildConfig.VERSION_NAME}")
+                    Title("Temaku")
+                    Text("V${BuildConfig.VERSION_NAME}", color = C.Sub, fontSize = 14.sp, fontStyle = FontStyle.Italic)
                 }
                 val c = if (vm.connected) C.GreenText else C.RedText
                 Row(
@@ -97,56 +110,74 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
             }
         },
         first = {
-            Card(Tint.Violet, onClick = { vm.open(Screen.LINK) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            // Ponsel sengaja menonjol di atas kartu, seperti di prototipe
+            Box(Modifier.padding(top = 22.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().cardLook(Tint.Violet, 28.dp).clickable(role = Role.Button) { vm.open(Screen.LINK) }
+                        .heightIn(min = 80.dp).padding(start = 20.dp, end = 122.dp, top = 14.dp, bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
                         Strong(deviceName(), size = 19)
-                        Soft("${Build.VERSION.INCREMENTAL}, Android ${Build.VERSION.RELEASE}")
+                        Soft("${systemName()}, Android ${Build.VERSION.RELEASE}")
                     }
                     Arrow()
                 }
+                Box(Modifier.matchParentSize()) {
+                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).requiredSize(116.dp, 112.dp).offset(y = (-16).dp).clipToBounds()) {
+                        Phone(null, 80.dp, 13f, Modifier.align(Alignment.TopCenter).padding(top = 12.dp).wrapContentHeight(Alignment.Top, unbounded = true))
+                    }
+                }
             }
-            Card(if (ready) Tint.Green else Tint.Red) {
+            Card(if (ready) Tint.Green else Tint.Red, padding = PaddingValues(20.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Box(Modifier.size(52.dp).clip(CircleShape).background(if (ready) C.Green else Color(0xFFDC2626)), contentAlignment = Alignment.Center) {
+                    val c = if (ready) C.Green else Color(0xFFDC2626)
+                    Box(Modifier.size(52.dp).shadow(18.dp, CircleShape, ambientColor = c, spotColor = c).clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
                         Icon(if (ready) Icons.Check else Icons.Warn, null, Modifier.size(30.dp), tint = Color.White)
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Title(
                             when {
-                                vm.themeAppVersion == null -> "Aplikasi Tema tidak ada"
+                                !hasThemes -> "Aplikasi Tema tidak ada"
                                 ready -> "Siap memasang tema"
-                                else -> "Hubungkan Shizuku dulu"
+                                else -> "Belum tersambung"
                             },
-                            size = 20,
+                            size = 21,
                         )
+                        Soft(if (vm.connected) "Lewat $via" else "Shizuku atau iAdb diperlukan", size = 15)
                         Soft(
                             when {
-                                vm.themeAppVersion == null -> "Aplikasi ini hanya untuk HP Xiaomi, Redmi, dan POCO."
-                                ready -> "Pilih file, lalu tekan Terapkan di aplikasi Tema."
-                                else -> "Aplikasi Tema di HP ini menutup pemasangan dari luar."
+                                !hasThemes -> "Aplikasi ini hanya untuk HP Xiaomi, Redmi, dan POCO."
+                                ready -> "Pilih file, lalu tekan Terapkan."
+                                else -> "Sambungkan dulu untuk memasang tema."
                             },
                         )
                     }
                 }
+                Timeline(
+                    listOf("Koneksi" to if (vm.connected) "Tersambung" else "Terputus", "Pilih file" to if (ready) "Berikutnya" else "Nanti", "Terapkan" to "Nanti"),
+                    if (vm.connected) 1 else 0,
+                )
             }
-            if (ready || vm.themeAppVersion == null) BigButton("Pilih file .mtz", Icons.Folder, onClick = pick)
-            else BigButton("Hubungkan Shizuku", Icons.Sync) { vm.open(Screen.LINK) }
+            if (ready || !hasThemes) BigButton("Pilih file .mtz", Icons.Folder, onClick = pick)
+            else BigButton("Sambungkan", Icons.Sync) { vm.open(Screen.LINK) }
         },
         second = {
             vm.lastInstalled?.let { t ->
                 Section("Terakhir dipasang", Sky)
-                Card(Tint.Blue, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 4.dp), onClick = { vm.show(t) }) {
-                    Item(t.title, ago(t.lastInstalledAt), lead = { Phone(t, 38.dp) }) { Arrow() }
+                Card(Tint.Blue, padding = listPadding, onClick = { vm.open(Screen.GUARD) }) {
+                    Item(t.title, ago(t.lastInstalledAt), lead = { Phone(t, 40.dp) }) { Arrow() }
                 }
             }
             Section("Syarat pemasangan", Leaf)
-            Card(padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 4.dp)) {
-                Item("Izin $via", if (vm.connected) "Sudah diberikan" else "Belum terhubung", lead = { Dot(if (vm.connected) Mood.Good else Mood.Bad) }) {
+            Card(padding = listPadding) {
+                Item("Izin $via", if (vm.connected) "Sudah diberikan" else "Belum tersambung", lead = { Dot(if (vm.connected) Mood.Good else Mood.Bad) }) {
                     Chip(if (vm.connected) "Aktif" else "Mati", if (vm.connected) Mood.Good else Mood.Bad)
                 }
                 Divider()
-                Item("Aplikasi Tema", vm.themeAppVersion?.let { "Versi $it" } ?: "Tidak ditemukan", lead = { Dot(if (vm.themeAppVersion != null) Mood.Good else Mood.Bad) })
+                Item("Aplikasi Tema", vm.themeAppVersion?.let { "Versi $it" } ?: "Tidak ditemukan", lead = { Dot(if (hasThemes) Mood.Good else Mood.Bad) }) {
+                    Chip(if (hasThemes) "Siap" else "Tidak ada", if (hasThemes) Mood.Good else Mood.Bad)
+                }
                 Divider()
                 Item(
                     "Pintu pemasangan",
@@ -162,80 +193,85 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
     )
 }
 
-private fun deviceName(): String = Build.MODEL.let { if (it.startsWith(Build.MANUFACTURER, true)) it else "${Build.MANUFACTURER} $it" }
+/** Nama pasar ("Xiaomi 17") jika sistem menyediakannya, selain itu kode model. */
+private fun deviceName(): String = runCatching {
+    Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "ro.product.marketname") as String
+}.getOrNull()?.ifBlank { null } ?: Build.MODEL.let { if (it.startsWith(Build.MANUFACTURER, true)) it else "${Build.MANUFACTURER} $it" }
 
-private val listPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 4.dp)
+/** "OS4.0.2.0.XPCIDXM" menjadi "HyperOS 4.0"; versi lain ditampilkan apa adanya. */
+private fun systemName(): String {
+    val rom = Build.VERSION.INCREMENTAL
+    return Regex("^OS(\\d+\\.\\d+)").find(rom)?.let { "HyperOS ${it.groupValues[1]}" } ?: Regex("^V(\\d+)").find(rom)?.let { "MIUI ${it.groupValues[1]}" } ?: rom
+}
+
+private val listPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp)
 
 // ---------- 2. Koneksi ----------
 @Composable
 fun LinkScreen(vm: MainViewModel) {
-    var tab by rememberSaveable { mutableIntStateOf(if (vm.method == Method.ROOT) 2 else 0) }
+    var tab by rememberSaveable { mutableIntStateOf(vm.preferred.ordinal) }
+    val m = Method.entries[tab]
+    val name = m.label
+    val state = vm.links[m] ?: LinkState.NOT_RUNNING
     val dev = "Buka Opsi pengembang" to "Tekan versi OS tujuh kali di menu Tentang ponsel."
     val wifi = "Nyalakan Proses debug nirkabel" to "Setelan, Setelan tambahan, Opsi pengembang. Wi-Fi harus menyala."
-    val steps = when (tab) {
-        0 -> listOf(dev, wifi, "Pasangkan dengan kode" to "Masukkan kode dari menu itu ke notifikasi Shizuku.", "Tekan Mulai, lalu izinkan" to "Izinkan Pasang Tema saat Shizuku bertanya.")
-        1 -> listOf(dev, wifi, "Masukkan kode ke iAdb" to "Kode ada di menu Proses debug nirkabel.")
-        else -> listOf("Buka pengelola root" to "Pastikan root sudah aktif.", "Izinkan Pasang Tema" to "Setujui permintaan akses root yang muncul.")
+    val steps = when (state) {
+        LinkState.NOT_INSTALLED -> listOf("Pasang $name dari Play Store" to "Tekan tombol di bawah, lalu kembali ke sini.", "Sambungkan" to "Temaku membantu langkah berikutnya setelah $name terpasang.")
+        LinkState.NO_PERMISSION -> listOf("Tekan Sambungkan" to "$name sudah menyala.", "Izinkan Temaku" to "Setujui permintaan yang muncul.")
+        LinkState.DENIED -> listOf("Buka $name" to "Izin untuk Temaku pernah ditolak.", "Nyalakan izin Temaku" to "Cari daftar aplikasi yang diizinkan di dalam $name.")
+        else -> listOf(
+            dev, wifi,
+            if (m == Method.SHIZUKU) "Pasangkan dengan kode" to "Masukkan kode dari menu itu ke notifikasi Shizuku." else "Masukkan kode ke iAdb" to "Kode ada di menu Proses debug nirkabel.",
+            if (m == Method.SHIZUKU) "Tekan Mulai, lalu kembali" to "Temaku langsung meminta izin saat Shizuku menyala." else "Jalankan iAdb, lalu kembali" to "Temaku langsung meminta izin saat iAdb menyala.",
+        )
     }
     Page(
         vm,
         header = { TopBar(vm, "Koneksi") },
         first = {
-            Pills(listOf("Shizuku", "iAdb", "Root"), tab, fill = true) { tab = it }
-            when (tab) {
-                0 -> Hero(Tint.Violet, { AppLogo(R.drawable.logo_shizuku, "Shizuku", false) }) {
-                    Title("Shizuku", size = 21)
-                    Soft("Pilihan utama untuk kebanyakan HP.", size = 15)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Tag("Tanpa root"); Tag("Tanpa PC") }
-                }
-                1 -> Hero(Tint.Violet, { AppLogo(R.drawable.logo_iadb, "iAdb", true) }) {
-                    Title("iAdb", size = 21)
-                    Soft("Belum bisa dipakai di versi uji ini. Gunakan Shizuku dulu.", size = 15)
-                    Chip("Menyusul", Mood.Warn)
-                }
-                else -> Hero(Tint.Violet, { IconTile(Icons.Key, Tile.Indigo, 92.dp) }) {
-                    Title("Root", size = 21)
-                    Soft("Untuk HP yang sudah di-root.", size = 15)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Tag("Magisk"); Tag("KernelSU") }
-                }
+            Pills(Method.entries.map { it.label }, tab, fill = true) { tab = it }
+            Hero(
+                Tint.Violet, room = 116.dp, minHeight = 164.dp,
+                art = {
+                    AppLogo(if (m == Method.SHIZUKU) R.drawable.logo_shizuku else R.drawable.logo_iadb, name, m == Method.IADB, Modifier.align(Alignment.CenterEnd).padding(end = 20.dp))
+                },
+                foot = { Tag("Tanpa root"); Tag(if (m == Method.SHIZUKU) "Tanpa PC" else "Android 11+") },
+            ) {
+                Title(name, size = 22)
+                Soft(if (m == Method.SHIZUKU) "Pilihan utama untuk kebanyakan HP." else "Alternatif jika Shizuku tidak mau jalan.", size = 15)
             }
         },
         second = {
-            Section("Cara menyalakan", Violet)
-            Card {
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    steps.forEachIndexed { i, (t, d) ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Box(Modifier.size(34.dp).clip(CircleShape).background(Mood.Info.bg), contentAlignment = Alignment.Center) { Strong("${i + 1}", size = 15) }
-                            Column(Modifier.weight(1f).padding(top = 4.dp)) { Strong(t); Soft(d) }
+            if (state != LinkState.READY) {
+                Section(if (state == LinkState.NOT_RUNNING) "Cara menyalakan" else "Langkah berikutnya", Violet)
+                Card {
+                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        steps.forEachIndexed { i, (t, d) ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Box(Modifier.size(34.dp).clip(CircleShape).background(Mood.Info.bg), contentAlignment = Alignment.Center) { Strong("${i + 1}", size = 15) }
+                                Column(Modifier.weight(1f).padding(top = 4.dp)) { Strong(t); Soft(d) }
+                            }
                         }
                     }
                 }
             }
         },
         action = {
-            val state = if (tab == 2) vm.root else vm.shizuku
-            val (mood, note) = when {
-                tab == 1 -> Mood.Warn to "Dukungan iAdb menyusul."
-                state == LinkState.READY -> Mood.Good to "Terhubung. Izin sudah diberikan."
-                tab == 2 -> Mood.Warn to "Root membuka akses penuh. Pahami dulu risikonya."
-                state == LinkState.NOT_INSTALLED -> Mood.Bad to "Shizuku belum terpasang."
-                state == LinkState.NO_PERMISSION -> Mood.Warn to "Shizuku menyala, tinggal memberi izin."
-                else -> Mood.Warn to "Shizuku belum menyala. Nyalakan lagi setiap HP dimulai ulang."
+            val (mood, note) = when (state) {
+                LinkState.READY -> Mood.Good to "Terhubung. Izin sudah diberikan."
+                LinkState.NOT_INSTALLED -> Mood.Bad to "$name belum terpasang di HP ini."
+                LinkState.NO_PERMISSION -> Mood.Warn to "$name menyala, tinggal disambungkan."
+                LinkState.DENIED -> Mood.Bad to "Izin ditolak. Ubah dari aplikasi $name."
+                LinkState.UNSUPPORTED -> Mood.Bad to "$name perlu Android 11 atau lebih baru."
+                LinkState.NOT_RUNNING -> Mood.Warn to "$name terpasang, tetapi belum menyala."
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { Dot(mood); Soft(note, color = mood.fg, size = 15) }
-            when {
-                tab == 1 -> BigButton("Lihat iAdb", primary = false) { vm.openApp(ShellBridge.IADB_PACKAGE) }
-                state == LinkState.READY -> BigButton("Lanjut", Icons.Check) { if (tab == 0) vm.connectShizuku(); vm.open(Screen.HOME) }
-                tab == 2 -> BigButton("Minta izin root", Icons.Key) { vm.connectRoot() }
-                else -> BigButton(
-                    when (state) {
-                        LinkState.NOT_INSTALLED -> "Pasang Shizuku"
-                        LinkState.NO_PERMISSION -> "Beri izin"
-                        else -> "Buka Shizuku"
-                    },
-                    Icons.Sync,
-                ) { vm.connectShizuku() }
+            when (state) {
+                LinkState.READY -> BigButton("Lanjut pilih tema", Icons.Palette) { vm.open(Screen.THEMES) }
+                LinkState.NOT_INSTALLED -> BigButton("Pasang dari Play Store", Icons.Down) { vm.connect(m) }
+                LinkState.NO_PERMISSION -> BigButton("Sambungkan", Icons.Sync) { vm.connect(m) }
+                LinkState.UNSUPPORTED -> BigButton("Tidak didukung", enabled = false) {}
+                else -> BigButton("Buka $name", Icons.Sync) { vm.connect(m) }
             }
         },
     )
@@ -262,9 +298,9 @@ fun ThemesScreen(vm: MainViewModel, pick: () -> Unit) {
         first = {
             vm.lastInstalled?.let { t ->
                 Section("Terakhir dipasang", Sky)
-                Hero(Tint.Blue, { Phone(t, 84.dp, 8f) }, onClick = { vm.show(t) }) {
-                    Title(t.title, size = 21)
-                    Soft("${size(t.sizeBytes)}, ${t.author}", size = 15)
+                Hero(Tint.Blue, onClick = { vm.show(t) }, art = { Phone(t, 120.dp, 12f, artSpot(22.dp, 24.dp)) }, foot = { Chip("✓ Terpasang") }) {
+                    Title(t.title, size = 22)
+                    Soft("${size(t.sizeBytes)}, ${t.author}", size = 15, maxLines = 2)
                     Soft(ago(t.lastInstalledAt))
                 }
             }
@@ -286,7 +322,7 @@ fun ThemesScreen(vm: MainViewModel, pick: () -> Unit) {
                 Card(padding = listPadding) {
                     list.forEachIndexed { i, t ->
                         if (i > 0) Divider()
-                        Item(t.title, "${size(t.sizeBytes)}, ${t.author}", onClick = { vm.show(t) }, lead = { Phone(t, 38.dp) }) { Arrow() }
+                        Item(t.title, "${size(t.sizeBytes)}, ${t.author}", onClick = { vm.show(t) }, lead = { Phone(t, 40.dp) }) { Arrow() }
                     }
                 }
             }
@@ -316,10 +352,18 @@ fun DetailScreen(vm: MainViewModel) {
         vm,
         header = { TopBar(vm, t.title, "${size(t.sizeBytes)}, versi ${t.version}") },
         first = {
-            Hero(Tint.Violet, { Phone(t, 96.dp, 7f) }) {
-                Title("Oleh ${t.author}", size = 18)
-                if (t.description.isNotBlank()) Soft(t.description, size = 15, maxLines = 4)
-                if (r != null) Tag("${r.parts.size} bagian")
+            Hero(
+                Tint.Violet, room = 172.dp, minHeight = 216.dp,
+                art = {
+                    val behind = t.extraPreviews.firstOrNull()?.let { t.copy(previewPath = it) } ?: t
+                    Phone(behind, 104.dp, -8f, artSpot(58.dp, 48.dp), fade = 0.4f)
+                    Phone(t, 116.dp, 8f, artSpot(18.dp, 24.dp))
+                },
+                foot = { if (r != null) Tag("${r.parts.size} bagian") },
+            ) {
+                Title(if (r?.broken != null) "File rusak" else "Siap dipasang", size = 22)
+                Soft("Oleh ${t.author}", size = 15, maxLines = 2)
+                if (t.description.isNotBlank()) Soft(t.description, maxLines = 3)
             }
             Card(padding = listPadding) {
                 when {
@@ -403,14 +447,14 @@ fun InstallScreen(vm: MainViewModel) {
             Card(Tint.Blue) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                     FileArt(".mtz")
-                    Icon(Icons.Go, null, Modifier.size(32.dp), tint = C.Sub)
-                    Phone(s.theme, 88.dp)
+                    Icon(Icons.Arrow, null, Modifier.size(32.dp), tint = C.Sub)
+                    Phone(s.theme, 92.dp)
                 }
             }
         },
         second = {
             Card(if (s.phase == Phase.FAILED) Tint.Red else Tint.Green, padding = listPadding) {
-                Item("File disiapkan", "Disalin ke Download/PasangTema", lead = { Step(if (s.prepared) 2 else 1) })
+                Item("File disiapkan", "Disalin ke Download/Temaku", lead = { Step(if (s.prepared) 2 else 1) })
                 Divider()
                 Item("Buka aplikasi Tema", s.error ?: s.routeLabel?.let { "Cara: $it" }, lead = { if (s.phase == Phase.FAILED) Dot(Mood.Bad) else Step(if (opened) 2 else if (s.prepared) 1 else 0) })
                 Divider()
@@ -432,7 +476,7 @@ fun InstallScreen(vm: MainViewModel) {
                 Phase.DONE -> BigButton("Selesai", Icons.Check) { vm.open(Screen.HOME) }
                 Phase.FAILED -> {
                     when {
-                        !vm.connected -> BigButton("Hubungkan Shizuku", Icons.Sync) { vm.open(Screen.LINK) }
+                        !vm.connected -> BigButton("Sambungkan Shizuku atau iAdb", Icons.Sync) { vm.open(Screen.LINK) }
                         else -> BigButton("Coba lagi", Icons.Sync) { vm.retryInstall() }
                     }
                     if (vm.connected && vm.themeAppUpdated) BigButton("Hapus update aplikasi Tema", Icons.Undo, primary = false) { askRevert = true }
@@ -460,16 +504,40 @@ fun GuardScreen(vm: MainViewModel) {
         vm, Color(0xFF133328),
         header = { Title("Penjaga") },
         first = {
-            Hero(Tint.Teal, { if (t != null) Phone(t, 84.dp, 6f) else IconTile(Icons.Shield, Tile.Green, 88.dp) }) {
+            Hero(
+                Tint.Teal, room = 150.dp, minHeight = 212.dp,
+                art = {
+                    Phone(t, 90.dp, 6f, artSpot(50.dp, 18.dp))
+                    Badge(Icons.Shield, 78.dp, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                },
+                foot = { Tag("Lewat ${(vm.active ?: vm.preferred).label}", C.GreenText) },
+            ) {
                 Chip("Manual", Mood.Warn)
-                Title(t?.title ?: "Belum ada tema terpasang", size = 21)
-                Soft(if (t != null) "Terakhir dipasang ${ago(t.lastInstalledAt)}" else "Pasang satu tema dulu dari menu Tema.", size = 15)
+                Title(t?.title ?: "Belum ada tema", size = 22)
+                Soft(if (t != null) "Dipasang ${ago(t.lastInstalledAt)}" else "Pasang satu tema dulu.", size = 15)
             }
-            if (t != null) BigButton("Pasang ulang ${t.title}", Icons.Sync) { vm.startInstall(t) }
+            if (t != null) BigButton("Pasang ulang", Icons.Sync) { vm.startInstall(t) }
+            Soft("Xiaomi bisa mengembalikan tema dari luar tokonya. Untuk sekarang, tekan Pasang ulang saat itu terjadi.", Modifier.padding(horizontal = 4.dp))
         },
         second = {
-            Section("Kenapa masih manual?", Violet)
-            Card { Soft("Xiaomi bisa mengembalikan tema dari luar tokonya. Pasang ulang otomatis dibuat setelah kita tahu cara pemasangan yang berhasil di HP kamu.", size = 15) }
+            Section("Otomatisasi", Violet)
+            Card(padding = listPadding) {
+                Item("Pasang ulang otomatis", "Saat tema kembali ke bawaan", lead = { IconTile(Icons.Sync, Tile.Indigo) }) { Chip("Segera", Mood.Info) }
+                Divider()
+                Item("Beri tahu jika terputus", "Misalnya HP dimulai ulang", lead = { IconTile(Icons.Bell, Tile.Orange) }) { Chip("Segera", Mood.Info) }
+                Divider()
+                Item("Cek saat layar menyala", "Bukan terus-menerus", lead = { IconTile(Icons.Sun, Tile.Sky) }) { Chip("Segera", Mood.Info) }
+            }
+            if (vm.history.isNotEmpty()) {
+                Section("Riwayat", Leaf)
+                Card(padding = listPadding) {
+                    vm.history.forEachIndexed { i, line ->
+                        if (i > 0) Divider()
+                        val good = "  Berhasil: " in line
+                        Item(line.substringAfter("  ").substringAfter(": ").take(90), line.substringBefore("  "), lead = { Dot(if (good) Mood.Good else Mood.Warn) })
+                    }
+                }
+            }
         },
     )
 }
@@ -477,24 +545,47 @@ fun GuardScreen(vm: MainViewModel) {
 // ---------- 7. Alat ----------
 @Composable
 fun ToolsScreen(vm: MainViewModel) {
-    var ask by remember { mutableStateOf<String?>(null) }
+    var ask by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     var showLog by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val checker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::check) }
     Page(
         vm, Color(0xFF122A1F),
         header = { Title("Alat") },
         first = {
+            Section("Alat cepat", Sky)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SmallTool(Icons.Search, Tile.Yellow, "Periksa file", "Cek isi, kerusakan, dan skrip", Tint.Amber, Modifier.weight(1f)) { checker.launch(arrayOf("*/*")) }
+                SmallTool(Icons.Up, Tile.Pink, "Bagikan tema", "Kirim .mtz ke aplikasi lain", Tint.Pink, Modifier.weight(1f)) {
+                    if (vm.themes.isEmpty()) vm.say("Belum ada tema di koleksi") else sharing = true
+                }
+            }
             Section("Olah tema", Violet)
-            Hero(Tint.Violet, { StackArt() }, onClick = { vm.open(Screen.MIX) }) {
+            Hero(Tint.Violet, minHeight = 178.dp, onClick = { vm.open(Screen.MIX) }, art = { StackArt(Modifier.align(Alignment.CenterEnd).padding(end = 18.dp)) }, foot = { Tag("Tanpa root") }) {
                 Title("Gabung tema", size = 20)
-                Soft("Campur ikon, font, dan wallpaper dari beberapa tema")
-                Tag("Tanpa root")
+                Soft("Campur ikon, font, dan wallpaper")
+            }
+            Hero(Tint.Red, minHeight = 178.dp, art = { BakArt(Modifier.align(Alignment.CenterEnd).padding(end = 18.dp)) }, foot = { Tag("Segera", Color(0xFFFB923C)) }) {
+                Title("Ubah .bak jadi .mtz", size = 20)
+                Soft("Dari cadangan aplikasi Tema")
             }
         },
         second = {
+            Hero(
+                Tint.Teal, minHeight = 178.dp,
+                art = {
+                    Phone(null, 66.dp, -6f, artSpot(66.dp, 26.dp))
+                    Badge(Icons.Down, 66.dp, Modifier.align(Alignment.BottomEnd).padding(18.dp))
+                },
+                foot = { Tag("Segera", C.GreenText) },
+            ) {
+                Title("Cadangkan tema", size = 20)
+                Soft("Simpan tampilan sekarang sebagai .mtz")
+            }
             Section("Perbaikan", Color(0xFFF87171))
             Card(padding = listPadding) {
-                Item("Kembalikan tema bawaan", "Buka aplikasi Tema, lalu pilih tema Default", onClick = { vm.openThemeApp() }, lead = { IconTile(Icons.Undo, Tile.Red) }) { Arrow() }
+                Item("Kembalikan tema bawaan", "Pilih tema Default di aplikasi Tema", onClick = { vm.openThemeApp() }, lead = { IconTile(Icons.Undo, Tile.Red) }) { Arrow() }
                 Divider()
                 Item(
                     "Hapus update aplikasi Tema",
@@ -506,7 +597,7 @@ fun ToolsScreen(vm: MainViewModel) {
                     onClick = {
                         when {
                             !vm.themeAppUpdated -> vm.say("Tidak ada update yang bisa dihapus")
-                            vm.connected -> ask = "revert"
+                            vm.connected -> ask = true
                             else -> vm.openThemeAppInfo()
                         }
                     },
@@ -517,16 +608,44 @@ fun ToolsScreen(vm: MainViewModel) {
             }
             if (showLog) {
                 Card {
-                    Text(vm.logLines.takeLast(25).joinToString("\n").ifEmpty { "Belum ada aktivitas" }, color = C.Sub, fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace)
-                    Spacer(Modifier.height(14.dp))
                     BigButton("Salin laporan lengkap", Icons.Doc, primary = false) { clipboard.setText(AnnotatedString(vm.fullReport())); vm.say("Laporan disalin") }
                     Spacer(Modifier.height(8.dp))
                     Soft("Laporan berisi tipe HP, versi sistem, versi aplikasi Tema, dan nama tema.")
+                    Spacer(Modifier.height(14.dp))
+                    Text(vm.logLines.takeLast(25).joinToString("\n").ifEmpty { "Belum ada aktivitas" }, color = C.Sub, fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace)
                 }
             }
         },
     )
-    if (ask == "revert") Confirm("Hapus update aplikasi Tema?", REVERT_TEXT, "Hapus update", { vm.revertThemeApp() }) { ask = null }
+    if (ask) Confirm("Hapus update aplikasi Tema?", REVERT_TEXT, "Hapus update", { vm.revertThemeApp() }) { ask = false }
+    if (sharing) {
+        Dialog(onDismissRequest = { sharing = false }) {
+            Column(Modifier.cardLook(Tint.Plain, 30.dp).verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Title("Bagikan tema mana?", size = 21)
+                vm.themes.forEach { t -> Item(t.title, size(t.sizeBytes), onClick = { sharing = false; vm.share(t) }, lead = { Phone(t, 34.dp) }) }
+            }
+        }
+    }
+    vm.checked?.let { (name, r) ->
+        Dialog(onDismissRequest = { vm.checked = null }) {
+            Column(Modifier.cardLook(Tint.Plain, 30.dp).verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Title(name, size = 19)
+                Item(if (r.broken == null) "File utuh" else "File rusak", r.broken ?: "${r.entries} isi terbaca", lead = { Dot(if (r.broken == null) Mood.Good else Mood.Bad) })
+                Item(if (r.lockScript) "Layar kunci berisi skrip" else "Tidak ada skrip layar kunci", lead = { Dot(if (r.lockScript) Mood.Warn else Mood.Good) })
+                Soft(if (r.parts.isEmpty()) "Tidak ada bagian tema di file ini." else "Isi: " + r.parts.sortedBy { it.ordinal }.joinToString(", ") { it.label })
+                Spacer(Modifier.height(16.dp))
+                BigButton("Tutup", primary = false) { vm.checked = null }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallTool(icon: ImageVector, tile: Tile, title: String, detail: String, tint: Tint, modifier: Modifier, onClick: () -> Unit) = Card(tint, modifier.heightIn(min = 148.dp), PaddingValues(16.dp), onClick) {
+    IconTile(icon, tile)
+    Spacer(Modifier.height(12.dp))
+    Strong(title, size = 17)
+    Soft(detail)
 }
 
 // ---------- 8. Gabung ----------
@@ -540,10 +659,11 @@ fun MixScreen(vm: MainViewModel, pick: () -> Unit) {
         vm, Color(0xFF2A2350),
         header = { Title("Gabung") },
         first = {
-            Hero(Tint.Violet, { StackArt() }) {
-                Field(name, { name = it.take(40) }, "Nama tema baru")
-                Tag("Dari ${choice.values.map { it.id }.distinct().size} tema")
-            }
+            Hero(
+                Tint.Violet, minHeight = 178.dp,
+                art = { Phone(choice[ThemePart.WALLPAPER] ?: choice[ThemePart.ICONS], 104.dp, 9f, artSpot(24.dp, 20.dp)) },
+                foot = { Tag("Dari ${choice.values.map { it.id }.distinct().size} tema") },
+            ) { Field(name, { name = it.take(40) }, "Nama tema baru") }
             if (vm.themes.isEmpty()) {
                 Card { Strong("Belum ada tema"); Soft("Impor minimal satu file .mtz untuk mulai menggabung.") }
                 BigButton("Pilih file .mtz", Icons.Folder, onClick = pick)
@@ -605,13 +725,15 @@ fun HelpScreen(vm: MainViewModel) = Page(
     second = {
         Section("Koneksi dan keamanan", Sky)
         Card(padding = listPadding) {
-            Answer("Shizuku mati sendiri", "Biasanya setelah HP dimulai ulang. Buka Shizuku, lalu tekan Mulai.")
+            Answer("Shizuku atau iAdb mati sendiri", "Biasanya setelah HP dimulai ulang. Buka aplikasinya, nyalakan lagi, lalu kembali ke Temaku.")
+            Divider()
+            Answer("iAdb gagal memasangkan", "Pastikan Wi-Fi menyala, lalu matikan dan nyalakan lagi Proses debug nirkabel.")
             Divider()
             Answer("Apakah aman untuk HP?", "Pakai file dari sumber yang kamu percaya. Jangan pasang tema yang datang sebagai file .apk.")
         }
         Section("Tentang aplikasi", Leaf)
         Card(Tint.Blue, padding = listPadding) {
-            Item("Pasang Tema", "Versi ${BuildConfig.VERSION_NAME}", lead = { Logo(44.dp) })
+            Item("Temaku", "Versi ${BuildConfig.VERSION_NAME}", lead = { Logo(44.dp) })
             Divider()
             Item("Ikuti kami di Facebook", "Kabar versi baru dan tema", onClick = { vm.openUrl(MainViewModel.FACEBOOK) }, lead = { IconTile(Icons.People, Tile.Sky, 44.dp) }) { Arrow() }
         }

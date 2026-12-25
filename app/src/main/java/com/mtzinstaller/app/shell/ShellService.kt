@@ -3,12 +3,14 @@ package com.mtzinstaller.app.shell
 import androidx.annotation.Keep
 import kotlin.system.exitProcess
 
-/** Berjalan di proses Shizuku (uid shell). Perintah dikirim sebagai daftar argumen, bukan teks shell. */
+/** Berjalan di proses Shizuku atau iAdb (uid shell). Perintah dikirim sebagai daftar argumen, bukan teks shell. */
 @Keep
 class ShellService : IShellService.Stub() {
     override fun destroy() {
         exitProcess(0)
     }
+
+    override fun destroyIadb() = destroy()
 
     override fun run(command: Array<String>): String = runProcess(command.toList()).let { "${it.code}\n${it.output}" }
 }

@@ -22,7 +22,7 @@ import com.mtzinstaller.app.data.ThemePart
 import com.mtzinstaller.app.data.ThemeStore
 import com.mtzinstaller.app.shell.LinkState
 import com.mtzinstaller.app.shell.Method
-import com.mtzinstaller.app.shell.ShellBridge
+import com.mtzinstaller.app.shell.ShellResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -63,6 +63,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var busy by mutableStateOf<String?>(null)
         private set
+    var logLines by mutableStateOf(runCatching { logFile.readLines() }.getOrDefault(emptyList()))
+        private set
 
     // ---------- Navigasi ----------
     val stack = mutableStateListOf(Screen.HOME)
@@ -91,13 +93,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- Koneksi ----------
-    var method by mutableStateOf(if (prefs.getString("method", null) == Method.ROOT.name) Method.ROOT else Method.SHIZUKU)
+    /** Pilihan pengguna; dipakai lebih dulu jika keduanya siap. */
+    var preferred by mutableStateOf(if (prefs.getString("method", null) == Method.IADB.name) Method.IADB else Method.SHIZUKU)
         private set
-    var shizuku by mutableStateOf(LinkState.NOT_RUNNING)
+    var links by mutableStateOf(Method.entries.associateWith { LinkState.NOT_RUNNING })
         private set
-    var root by mutableStateOf(LinkState.NO_PERMISSION)
-        private set
-    val connected: Boolean get() = (if (method == Method.ROOT) root else shizuku) == LinkState.READY
+    /** Penghubung yang siap dipakai, atau null jika belum ada yang tersambung. */
+    val active: Method? get() = (listOf(preferred) + Method.entries).firstOrNull { links[it] == LinkState.READY }
+    val connected: Boolean get() = active != null
+
+    /** Diisi saat pengguna menekan Sambungkan, supaya izin langsung diminta begitu layanannya menyala. */
+    private var connecting: Method? = null
+    private val verified = mutableSetOf<Method>()
 
     var themeAppVersion by mutableStateOf<String?>(null)
         private set
@@ -107,56 +114,68 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     fun refresh() {
-        shizuku = ShellBridge.shizukuState(ctx)
+        val before = links
+        links = Method.entries.associateWith { it.state(ctx) }
+        links.forEach { (m, st) -> if (before[m] != st) log("${m.label}: $st") }
+        verified.retainAll { links[it] == LinkState.READY }
+        links.forEach { (m, st) -> if (st == LinkState.READY && verified.add(m)) verify(m) }
+        connecting?.let { m ->
+            when (links[m]) {
+                LinkState.NO_PERMISSION -> { connecting = null; ask(m) }
+                LinkState.READY -> connecting = null
+                else -> Unit
+            }
+        }
         themeAppVersion = ThemeInstaller.themeManagerVersion(ctx)
         tester = ThemeInstaller.testerState(ctx)
         themeAppUpdated = ThemeInstaller.isThemeManagerUpdated(ctx)
     }
 
-    fun connectShizuku() {
-        refresh()
-        when (shizuku) {
-            LinkState.READY -> useMethod(Method.SHIZUKU)
-            LinkState.NO_PERMISSION -> { useMethod(Method.SHIZUKU); ShellBridge.requestShizukuPermission() }
-            LinkState.NOT_RUNNING -> openApp(ShellBridge.SHIZUKU_PACKAGE)
-            else -> openStore(ShellBridge.SHIZUKU_PACKAGE)
+    /** Memastikan perintah benar-benar bisa dijalankan, bukan hanya izinnya yang ada. */
+    private fun verify(m: Method) {
+        viewModelScope.launch {
+            val r = m.exec(listOf("id"))
+            log("Uji ${m.label}: ${r.output.take(90)}")
+            if (!r.ok) say("${m.label} terhubung, tetapi perintah uji gagal. Buka ulang ${m.label}.")
         }
     }
 
-    fun connectRoot() = work("Meminta izin root…") {
-        val ok = ShellBridge.checkRoot()
-        root = if (ok) LinkState.READY else LinkState.NOT_RUNNING
-        if (ok) useMethod(Method.ROOT)
-        log(if (ok) "Root diizinkan" else "Root tidak tersedia")
-        say(if (ok) "Root terhubung" else "Root tidak tersedia atau ditolak")
+    /** Pasang dari Play Store jika belum ada; kalau sudah ada, langsung sambungkan. */
+    fun connect(m: Method) {
+        preferred = m
+        prefs.edit().putString("method", m.name).apply()
+        refresh()
+        when (links[m]) {
+            LinkState.READY -> say("${m.label} sudah terhubung")
+            LinkState.NO_PERMISSION -> ask(m)
+            LinkState.NOT_INSTALLED -> openPlayStore(m.pkg)
+            LinkState.UNSUPPORTED -> say("${m.label} perlu Android 11 atau lebih baru")
+            else -> { connecting = m; openApp(m.pkg) }
+        }
     }
 
-    private fun useMethod(m: Method) {
-        method = m
-        prefs.edit().putString("method", m.name).apply()
+    private fun ask(m: Method) {
+        m.requestPermission()?.let {
+            log("Izin ${m.label} gagal diminta: $it")
+            say("Izin ${m.label} gagal diminta: $it")
+        }
     }
 
     fun openApp(pkg: String) {
         val i = ctx.packageManager.getLaunchIntentForPackage(pkg)
-        if (i == null) openStore(pkg) else ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (i == null) openPlayStore(pkg) else ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    fun openStore(pkg: String) = openUrl("market://details?id=$pkg", "https://play.google.com/store/apps/details?id=$pkg")
+    /** Play Store dipanggil langsung, karena di HP Xiaomi tautan market:// biasanya dibuka GetApps. */
+    private fun openPlayStore(pkg: String) {
+        val play = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).setPackage("com.android.vending").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { ctx.startActivity(play) }.isFailure) openUrl("https://play.google.com/store/apps/details?id=$pkg")
+    }
 
-    fun openUrl(vararg urls: String) {
-        val opened = urls.any { url ->
-            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
-        }
+    fun openUrl(url: String) {
+        val opened = runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
         if (!opened) say("Tidak ada aplikasi untuk membuka tautan ini")
     }
-
-    private val stopObserving = ShellBridge.observe { viewModelScope.launch { refresh() } }
-
-    init {
-        refresh()
-    }
-
-    override fun onCleared() = stopObserving()
 
     // ---------- Impor ----------
     var selected by mutableStateOf<MtzTheme?>(null)
@@ -241,7 +260,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 log("Siapkan ${theme.title} di ${exported.path}")
                 install = install?.copy(prepared = true)
-                routes = ThemeInstaller.routes(ctx, exported, connected) { ShellBridge.exec(method, it) }
+                routes = ThemeInstaller.routes(ctx, exported, connected, ::shell)
                 routeIndex = 0
                 runRoute()
             } catch (e: Exception) {
@@ -276,13 +295,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             last = err
             routeIndex++
         }
-        fail(last ?: if (connected) "Semua cara sudah dicoba" else "Aplikasi Tema mengunci pemasangan. Hubungkan Shizuku lalu coba lagi.")
+        fail(last ?: if (connected) "Semua cara sudah dicoba" else "Aplikasi Tema mengunci pemasangan. Hubungkan Shizuku atau iAdb lalu coba lagi.")
     }
 
     private fun fail(message: String) {
         log("Gagal: $message")
         install = install?.copy(phase = Phase.FAILED, error = message)
     }
+
+    private suspend fun shell(command: List<String>): ShellResult =
+        active?.exec(command) ?: ShellResult(-1, "Exception: Shizuku atau iAdb terputus")
 
     fun confirmInstalled() {
         val t = install?.theme ?: return
@@ -313,6 +335,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun partsOf(theme: MtzTheme): Set<ThemePart> = withContext(Dispatchers.IO) { MtzTools.inspect(File(theme.filePath)).parts }
 
     // ---------- Alat ----------
+    /** Hasil "Periksa file"; file tidak masuk koleksi. */
+    var checked by mutableStateOf<Pair<String, MtzTools.Report>?>(null)
+
+    fun check(uri: Uri) = work("Memeriksa file…") {
+        val name = displayName(uri) ?: "File"
+        val report = withContext(Dispatchers.IO) {
+            val tmp = File(ctx.cacheDir, "periksa.mtz")
+            try {
+                val input = ctx.contentResolver.openInputStream(uri) ?: error("File tidak bisa dibuka")
+                input.use { src -> tmp.outputStream().use { src.copyTo(it) } }
+                MtzTools.inspect(tmp)
+            } finally {
+                tmp.delete()
+            }
+        }
+        checked = name to report
+    }
+
+    /** Pemasangan terbaru lebih dulu. */
+    val history: List<String> get() = logLines.filter { "  Berhasil: " in it || "  Gagal: " in it }.takeLast(3).reversed()
+
     fun share(theme: MtzTheme) = work("Menyiapkan file…") {
         val exported = withContext(Dispatchers.IO) { ThemeInstaller.exportToPublic(ctx, theme) }
         if (!ThemeInstaller.openWithOtherApp(ctx, exported)) say("Tidak ada aplikasi untuk membagikan file")
@@ -321,7 +364,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Mengembalikan aplikasi Tema ke versi pabrik; hanya dipanggil setelah pengguna menyetujui dialog. */
     fun revertThemeApp() = work("Menghapus update aplikasi Tema…") {
         val before = themeAppVersion
-        val r = ShellBridge.exec(method, listOf("pm", "uninstall-system-updates", ThemeInstaller.THEME_MANAGER))
+        val r = shell(listOf("pm", "uninstall-system-updates", ThemeInstaller.THEME_MANAGER))
         refresh()
         log("Hapus update Tema: $before menjadi $themeAppVersion, ${r.output.take(200)}")
         say(
@@ -341,17 +384,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ThemeInstaller.openThemeManagerAppInfo(ctx)
     }
 
-    var logLines by mutableStateOf(runCatching { logFile.readLines() }.getOrDefault(emptyList()))
-        private set
-
     fun fullReport(): String = ThemeInstaller.diagnose(ctx) +
-        "\nShizuku   : $shizuku, metode $method\nVersi app : ${BuildConfig.VERSION_NAME}\n\n-- Aktivitas --\n" + logLines.joinToString("\n")
+        "\nKoneksi   : ${links.map { "${it.key.label} ${it.value}" }}, dipakai ${active?.label ?: "-"}\nVersi app : ${BuildConfig.VERSION_NAME}\n\n-- Aktivitas --\n" + logLines.joinToString("\n")
 
     private fun log(text: String) {
         val line = SimpleDateFormat("dd/MM HH.mm", Locale.ROOT).format(Date()) + "  " + text.replace('\n', ' ')
         logLines = (logLines + line).takeLast(120)
         val snapshot = logLines
         viewModelScope.launch(Dispatchers.IO) { runCatching { logFile.writeText(snapshot.joinToString("\n")) } }
+    }
+
+    init {
+        refresh()
+        Method.entries.forEach { m -> m.observe { viewModelScope.launch { refresh() } } }
     }
 
     // ---------- Pembantu ----------

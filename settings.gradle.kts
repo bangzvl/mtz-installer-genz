@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MtzInstaller"
 include(":app")
+include(":iadb")

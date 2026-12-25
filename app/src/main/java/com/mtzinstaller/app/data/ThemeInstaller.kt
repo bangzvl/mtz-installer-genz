@@ -155,7 +155,11 @@ object ThemeInstaller {
                 val r = shell(cmd)
                 if (!r.ok) return "Koleksi aplikasi Tema tidak bisa ditulis: ${r.output.lineSequence().firstOrNull().orEmpty().take(160)}"
             }
-            shell(listOf("chmod", "0660") + staged.files.keys.map { "$root/$it" })
+            // Salinan ini milik shell, jadi aplikasi Tema baru bisa membacanya setelah izinnya dibuka. Aplikasi lain tetap
+            // tidak bisa masuk karena Android membatasi Android/data. chmod folder milik aplikasi Tema gagal dan itu wajar.
+            val folders = staged.files.keys.flatMap { path -> generateSequence(path.substringBeforeLast('/', "")) { it.substringBeforeLast('/', "") }.takeWhile { it.isNotEmpty() } }.distinct()
+            shell(listOf("chmod", "0777", root.substringBeforeLast('/'), root) + folders.map { "$root/$it" })
+            shell(listOf("chmod", "0666") + staged.files.keys.map { "$root/$it" })
             val sums = shell(listOf("sha1sum") + staged.files.keys.map { "$root/$it" }).output
             staged.files.forEach { (path, sum) -> if ("$sum  $root/$path" !in sums) return "Salinan tema tidak lengkap: ${path.substringAfter(".data/")}" }
         } finally {

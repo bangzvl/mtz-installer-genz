@@ -86,6 +86,8 @@ def sample(path):
 
 adb("install", "-r", "MTZet-uji.apk")
 adb("logcat", "-c")
+# Dialog "tidak merespons" dari aplikasi bawaan emulator menutupi layar; crash MTZet tetap dicek lewat logcat
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 adb("shell", "am", "start", "-n", f"{PKG}/com.mtzinstaller.app.MainActivity")
 for _ in range(40):  # emulator yang baru menyala bisa lambat membuka aplikasi
     if adb("shell", "pidof", PKG).strip():
@@ -221,7 +223,9 @@ adb("shell", "wm", "density", "240")
 time.sleep(4)
 shot("9-tablet")
 crash = adb("logcat", "-d", "-b", "crash")
-if PKG in crash:
+anr = [l for l in adb("logcat", "-d", "-s", "ActivityManager:E").splitlines() if "ANR in " + PKG in l]
+if PKG in crash or anr:
+    print(anr)
     print(crash)
     sys.exit("Ada crash")
 print("Semua layar terbuka tanpa crash")

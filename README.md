@@ -21,5 +21,5 @@ Cabang `pasang-tema` ini terpisah dari MTZ Installer gen Z di `main`, dan bisa t
 Pintu ini tidak resmi, jadi hasilnya bergantung pada versi aplikasi Tema.
 
 ## Build
-Setiap push dibangun oleh GitHub Actions. APK ada di tab **Actions**, bagian **Artifacts**.
+Setiap push dibangun oleh GitHub Actions. Setelah uji layar lolos, APK terbit di **Releases** dengan tag `pasang-tema-uji`.
 Lokal: JDK 17, Android SDK 35, lalu `./gradlew testDebugUnitTest assembleDebug`.

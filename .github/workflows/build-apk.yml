@@ -59,3 +59,35 @@ jobs:
         with:
           name: tangkapan-layar
           path: layar
+
+  # Tautan APK langsung. Hanya terbit setelah build dan uji layar lolos.
+  rilis-uji:
+    needs: cek-layar
+    if: github.ref == 'refs/heads/pasang-tema'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: pasang-tema-uji
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Pasang-Tema-uji
+      - name: Terbitkan versi uji
+        run: |
+          cat > catatan.md <<'CATATAN'
+          Versi uji aplikasi Pasang Tema untuk HyperOS dan MIUI. Pemasangan tema belum teruji di HP Xiaomi.
+
+          1. Unduh **Pasang-Tema-uji.apk** dan pasang di HP.
+          2. Hubungkan Shizuku dari layar Koneksi.
+          3. Pilih file .mtz, tekan Pasang, lalu tekan Terapkan di aplikasi Tema.
+          CATATAN
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            gh release edit "$TAG" --notes-file catatan.md --prerelease
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Pasang Tema 0.1 (versi uji)" --notes-file catatan.md --prerelease --latest=false
+          fi
+          gh release upload "$TAG" Pasang-Tema-uji.apk --clobber

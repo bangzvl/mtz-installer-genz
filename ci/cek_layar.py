@@ -68,7 +68,11 @@ def sample(path):
 adb("install", "-r", "Pasang-Tema-uji.apk")
 adb("logcat", "-c")
 adb("shell", "am", "start", "-n", f"{PKG}/com.mtzinstaller.app.MainActivity")
-time.sleep(1.6)
+for _ in range(40):  # emulator yang baru menyala bisa lambat membuka aplikasi
+    if adb("shell", "pidof", PKG).strip():
+        break
+    time.sleep(0.5)
+time.sleep(1)
 shot("0-splash")
 time.sleep(6)
 shot("1-popup")

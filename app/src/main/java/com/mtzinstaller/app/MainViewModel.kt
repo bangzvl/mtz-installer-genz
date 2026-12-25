@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -14,13 +15,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mtzinstaller.app.data.DirectInstaller
+import com.mtzinstaller.app.data.DirectItem
 import com.mtzinstaller.app.data.MtzParser
 import com.mtzinstaller.app.data.MtzTheme
 import com.mtzinstaller.app.data.MtzTools
 import com.mtzinstaller.app.data.ThemeInstaller
 import com.mtzinstaller.app.data.ThemePart
 import com.mtzinstaller.app.data.ThemeStore
-import com.mtzinstaller.app.data.WallpaperSetter
 import com.mtzinstaller.app.shell.LinkState
 import com.mtzinstaller.app.shell.Method
 import com.mtzinstaller.app.shell.ShellResult
@@ -220,10 +222,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         selected = theme
         report = null
         picked = emptySet()
+        directItems = emptyList()
+        directPicked = emptySet()
         open(Screen.DETAIL)
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) { MtzTools.inspect(File(theme.filePath)) }
+            val (r, d) = withContext(Dispatchers.IO) { File(theme.filePath).let { MtzTools.inspect(it) to DirectInstaller.available(it) } }
             if (selected?.id == theme.id) {
+                directItems = d
+                directPicked = d.toSet()
                 report = r
                 picked = r.parts
             }
@@ -397,11 +403,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ThemeInstaller.openThemeManagerAppInfo(ctx)
     }
 
-    /** Memasang wallpaper saja lewat API resmi Android; bagian lain tema tidak ikut. */
-    fun applyWallpaper(theme: MtzTheme) = work("Memasang wallpaper…") {
-        val where = withContext(Dispatchers.IO) { WallpaperSetter.apply(ctx, File(theme.filePath)) }
-        log("Wallpaper ${theme.title}: ${where.joinToString()}")
-        say(if (where.isEmpty()) "Tema ini tidak berisi wallpaper biasa" else "Wallpaper terpasang di ${where.joinToString(" dan ")}")
+    // ---------- Pasang langsung (tanpa aplikasi Tema) ----------
+    var directItems by mutableStateOf<List<DirectItem>>(emptyList())
+        private set
+    var directPicked by mutableStateOf<Set<DirectItem>>(emptySet())
+        private set
+    var directResult by mutableStateOf<DirectInstaller.Outcome?>(null)
+
+    fun toggleDirect(i: DirectItem) {
+        directPicked = if (i in directPicked) directPicked - i else directPicked + i
+    }
+
+    fun installDirect(theme: MtzTheme) = work("Memasang…") {
+        val out = withContext(Dispatchers.IO) { DirectInstaller.apply(ctx, File(theme.filePath), theme.title, directPicked) }
+        log("Langsung ${theme.title}: ${out.done.joinToString { it.label }.ifEmpty { "tidak ada" }}" + out.failed.entries.joinToString("") { ", gagal ${it.key.label} (${it.value})" })
+        directResult = out
+    }
+
+    /** Android mewajibkan izin "Ubah setelan sistem" untuk mengganti nada. */
+    fun askSoundPermission() {
+        directResult = null
+        val i = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { ctx.startActivity(i) }.isFailure) say("Buka Setelan, lalu izinkan MTZet mengubah setelan sistem")
     }
 
     /** Menyusun laporan lengkap, termasuk info aplikasi Tema lewat Shizuku/iAdb jika tersambung. */

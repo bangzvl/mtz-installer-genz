@@ -10,6 +10,8 @@ Cabang `pasang-tema` ini terpisah dari MTZ Installer gen Z di `main`, dan bisa t
 - Menggabungkan bagian dari beberapa tema menjadi .mtz baru
 - Menghapus update aplikasi Tema (setelah konfirmasi) dan menyalin laporan aktivitas
 
+- Memasang wallpaper dan nada langsung lewat API Android, tanpa aplikasi Tema
+
 ## Belum ada
 - Penjaga otomatis, ubah .bak ke .mtz, dan pencadangan tema aktif
 

@@ -97,6 +97,7 @@ fun PasangTemaApp(vm: MainViewModel) = MaterialTheme(darkColorScheme(primary = C
         AnimatedVisibility(splash, exit = fadeOut(tween(250))) { Splash { splash = false } }
     }
     if (vm.showUnlock) UnlockGuide(vm)
+    DirectResult(vm)
     if (!splash && vm.showFollow && vm.busy == null && vm.screen == Screen.HOME) FollowPopup(vm)
 }
 

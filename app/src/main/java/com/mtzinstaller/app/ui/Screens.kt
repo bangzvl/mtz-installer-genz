@@ -61,6 +61,7 @@ import com.mtzinstaller.app.MainViewModel
 import com.mtzinstaller.app.Phase
 import com.mtzinstaller.app.R
 import com.mtzinstaller.app.Screen
+import com.mtzinstaller.app.data.DirectItem
 import com.mtzinstaller.app.data.MtzTheme
 import com.mtzinstaller.app.data.ThemeInstaller
 import com.mtzinstaller.app.data.ThemePart
@@ -153,7 +154,7 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
                             when {
                                 !hasThemes -> "Aplikasi ini hanya untuk HP Xiaomi, Redmi, dan POCO."
                                 ready -> "Pilih file, lalu tekan Terapkan."
-                                else -> "Buka kuncinya sekali dari Setelan."
+                                else -> "Wallpaper dan nada tetap bisa dipasang langsung."
                             },
                         )
                     }
@@ -388,8 +389,19 @@ fun DetailScreen(vm: MainViewModel) {
             }
         },
         second = {
+            if (r?.broken == null && vm.directItems.isNotEmpty()) {
+                Section("Langsung, tanpa aplikasi Tema", Leaf)
+                Card(Tint.Green, padding = listPadding) {
+                    vm.directItems.forEachIndexed { i, d ->
+                        if (i > 0) Divider()
+                        val on = d in vm.directPicked
+                        Item(d.label, onClick = { vm.toggleDirect(d) }, lead = { IconTile(if (d.sound) Icons.Music else if (d == DirectItem.LOCK) Icons.Lock else Icons.Image, if (d.sound) Tile.Red else if (d == DirectItem.LOCK) Tile.Violet else Tile.Pink) }) { Tick(on) }
+                    }
+                }
+            }
             if (r != null && r.parts.isNotEmpty()) {
-                Section("Bagian yang dipasang", Orange)
+                Section(if (vm.direct) "Bagian yang dipasang" else "Tema lengkap", Orange)
+                if (!vm.direct) Soft("Ikon, font, dan bilah status hanya bisa diganti oleh aplikasi Tema. Xiaomi memeriksa lisensinya dan bisa menolak.")
                 PartGrid(r.parts.sortedBy { it.ordinal }, vm.picked, vm::togglePart)
                 if (vm.picked != r.parts) Soft("Tema yang dipasang sebagian bisa ditolak oleh beberapa versi aplikasi Tema.", color = C.OrangeText)
             }
@@ -401,19 +413,49 @@ fun DetailScreen(vm: MainViewModel) {
         },
         action = {
             val n = vm.picked.size
+            val ok = r != null && r.broken == null
+            val canDirect = ok && vm.directItems.isNotEmpty()
+            // Selama pintu resmi masih ada, tema lengkap jadi pilihan utama; di HyperOS 4 pemasangan langsung lebih pasti
+            if (canDirect && !vm.direct) BigButton("Pasang langsung", Icons.Check, enabled = vm.directPicked.isNotEmpty()) { vm.installDirect(t) }
             BigButton(
                 when {
                     r == null -> "Memeriksa file"
                     r.broken != null -> "File tidak bisa dipasang"
                     n == 0 -> "Pilih minimal satu bagian"
+                    !vm.direct -> "Coba tema lengkap"
                     n == r.parts.size -> "Pasang semua"
                     else -> "Pasang $n bagian"
                 },
-                Icons.Palette, enabled = r != null && r.broken == null && n > 0,
+                Icons.Palette, primary = vm.direct || !canDirect, enabled = ok && n > 0,
             ) { vm.startInstall(t, vm.picked) }
         },
     )
     if (askDelete) Confirm("Hapus ${t.title}?", "File di koleksi aplikasi ini dihapus. Tema yang sudah terpasang di HP tidak berubah.", "Hapus", { vm.delete(t) }) { askDelete = false }
+}
+
+@Composable
+private fun Tick(on: Boolean) = Box(
+    Modifier.size(24.dp).clip(CircleShape).background(if (on) C.Green else Color.Transparent).border(2.dp, if (on) C.Green else Color(0xFF7F8595), CircleShape),
+    contentAlignment = Alignment.Center,
+) { if (on) Icon(Icons.Check, "Dipilih", Modifier.size(15.dp), tint = Color.White) }
+
+/** Hasil pemasangan langsung. */
+@Composable
+fun DirectResult(vm: MainViewModel) {
+    val o = vm.directResult ?: return
+    Dialog(onDismissRequest = { vm.directResult = null }) {
+        Column(Modifier.cardLook(Tint.Plain, 30.dp).verticalScroll(rememberScrollState()).padding(20.dp)) {
+            Title(if (o.done.isNotEmpty()) "Sudah terpasang" else "Belum ada yang terpasang", size = 21)
+            o.done.forEach { Item(it.label, lead = { Dot(Mood.Good) }) }
+            o.failed.forEach { (item, why) -> Item(item.label, why, lead = { Dot(Mood.Bad) }) }
+            if (o.needsPermission) {
+                Soft("Untuk mengganti nada, Android meminta izin mengubah setelan sistem. Izinkan, lalu tekan Pasang langsung lagi.", Modifier.padding(vertical = 10.dp), size = 15)
+                BigButton("Beri izin nada") { vm.askSoundPermission() }
+            }
+            Spacer(Modifier.height(12.dp))
+            BigButton("Tutup", primary = false) { vm.directResult = null }
+        }
+    }
 }
 
 @Composable
@@ -478,7 +520,7 @@ fun InstallScreen(vm: MainViewModel) {
             if (s.phase == Phase.OPENED || s.phase == Phase.FAILED) {
                 Section("Kalau tidak berhasil", Orange)
                 Card(padding = listPadding) {
-                    Item("Pasang wallpaper saja", "Tidak bergantung pada aplikasi Tema", onClick = { vm.applyWallpaper(s.theme) }, lead = { IconTile(Icons.Image, Tile.Pink) }) { Arrow() }
+                    Item("Pasang langsung", "Wallpaper dan nada, tanpa aplikasi Tema", onClick = { vm.show(s.theme) }, lead = { IconTile(Icons.Image, Tile.Pink) }) { Arrow() }
                     Divider()
                     Item("Buka aplikasi Tema", "Cari tema ini di koleksi kamu", onClick = { vm.openThemeApp() }, lead = { IconTile(Icons.Palette, Tile.Indigo) }) { Arrow() }
                     Divider()
@@ -736,6 +778,8 @@ fun HelpScreen(vm: MainViewModel) = Page(
         Section("Tema", Orange)
         Card(padding = listPadding) {
             Answer("Tema tidak berubah", "Tekan \"Belum berubah, coba cara lain\" di layar Memasang. Kalau semua cara gagal, buka Alat, hapus update aplikasi Tema, lalu pasang lagi.", true)
+            Divider()
+            Answer("Muncul downloadRight|413", "Server Xiaomi menolak memberi lisensi untuk tema itu. MTZet tidak bisa mengubah keputusan ini. Pakai Pasang langsung untuk wallpaper dan nadanya, atau cari tema yang sama di toko Tema.")
             Divider()
             Answer("Tema balik ke bawaan", "Xiaomi bisa mengembalikan tema dari luar tokonya. Buka Penjaga, lalu tekan Pasang ulang.")
             Divider()

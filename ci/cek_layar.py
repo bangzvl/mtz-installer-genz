@@ -80,6 +80,7 @@ def sample(path):
         z.writestr("preview/preview_launcher_0.png", png(270, 585, (32, 110, 140)))
         z.writestr("icons", inner.getvalue())
         z.writestr("lockscreen", inner.getvalue())
+        z.writestr("ringtones/ringtone.wav", b"RIFF" + struct.pack("<I", 36 + 16000) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 8000, 16000, 2, 16) + b"data" + struct.pack("<I", 16000) + b"\0" * 16000)
         z.writestr("wallpaper/default_wallpaper.jpg", png(540, 1170, (200, 90, 60)))
         z.writestr("com.android.systemui", inner.getvalue())
 
@@ -166,7 +167,7 @@ for _ in range(30):
         break
     time.sleep(1)
 print("Diterima aplikasi Tema:", got)
-assert got and "isi=6" in got[0] and "/Download/MTZet/Contoh_Uji" in got[0], got
+assert got and "isi=7" in got[0] and "/Download/MTZet/Contoh_Uji" in got[0], got
 adb("shell", "input", "keyevent", "BACK")
 wait_for("Ya, tema sudah berubah")
 shot("9-konfirmasi")
@@ -197,8 +198,8 @@ open_home()
 wait_for("Siap memasang tema")
 tap("Tema", last=True)
 tap("Contoh Uji", last=True)
-wait_for("Pasang semua")
-tap("Pasang semua")
+wait_for("Coba tema lengkap")
+tap("Coba tema lengkap")
 got = []
 for _ in range(40):
     got = [n[0] for n in nodes() if n[0].startswith("KOLEKSI")]
@@ -212,11 +213,41 @@ assert got == ["KOLEKSI Contoh Uji: icons,lockstyle,statusbar,wallpaper"], got
 adb("shell", "input", "keyevent", "BACK")
 wait_for("Ya, tema sudah berubah")
 shot("11-koleksi")
-tap("Pasang wallpaper saja")
+
+# Pemasangan langsung: tanpa aplikasi Tema dan tanpa Shizuku
+adb("uninstall", "com.android.thememanager")
+adb("shell", "am", "force-stop", "moe.shizuku.privileged.api")
+open_home()
+tap("Tema", last=True)
+tap("Contoh Uji", last=True)
+wait_for("Pasang langsung")
+shot("12-langsung")
+tap("Pasang langsung")
+wait_for("Beri izin nada")  # nada menunggu izin, wallpaper sudah terpasang
+tap("Tutup")
+adb("shell", "appops", "set", PKG, "WRITE_SETTINGS", "allow")
+tap("Pasang langsung")
+wait_for("Sudah terpasang")
+shot("13-hasil")
+seen = [n[0] for n in nodes()]
+for need in ("Wallpaper layar utama", "Wallpaper layar kunci", "Nada dering"):
+    assert need in seen, seen
+tap("Tutup")
+tone = adb("shell", "settings", "get", "system", "ringtone").strip()
+row = adb("shell", "content", "query", "--uri", "content://media/external/audio/media", "--projection", "_id:_display_name:relative_path")
+print("Nada dering:", tone, "|", [l for l in row.splitlines() if "MTZet" in l])
+num = re.search(r"/(\d+)(?:\?|$)", tone)
+assert num and f"_id={num[1]}, " in row and "Ringtones/MTZet" in row, (tone, row)
+adb("shell", "input", "keyevent", "HOME")
 time.sleep(4)
-wall = adb("shell", "dumpsys", "wallpaper")
-print("Wallpaper oleh:", re.findall(r"mCallingPackage=\S+|mBindSource=\S+|name=\S+", wall)[:4], adb("shell", "cmd", "wallpaper", "get-dim-amount")[:60])
-shot("12-wallpaper")
+open(f"{OUT}/14-layar-utama.png", "wb").write(adb("exec-out", "screencap", "-p", binary=True))
+from PIL import Image as _I
+im = _I.open(f"{OUT}/14-layar-utama.png").convert("RGB")
+near = sum(all(abs(a - b) < 25 for a, b in zip(im.getpixel((x, y)), (200, 90, 60))) for x in range(20, im.width, 60) for y in range(300, im.height - 300, 60))
+print("Titik berwarna wallpaper tema di layar utama:", near)
+assert near > 100, "Wallpaper layar utama tidak berubah"
+adb("shell", "am", "start", "-n", f"{PKG}/com.mtzinstaller.app.MainActivity")
+time.sleep(3)
 
 adb("shell", "wm", "size", "2000x1400")
 adb("shell", "wm", "density", "240")

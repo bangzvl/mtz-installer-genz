@@ -83,9 +83,6 @@ private const val REVERT_TEXT = "Aplikasi Tema dikembalikan ke versi pabrik. Tem
 @Composable
 fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
     val direct = vm.direct
-    val hasThemes = vm.themeAppVersion != null
-    val ready = vm.canInstall
-    val via = if (direct) "Langsung" else vm.active?.label
     Page(
         vm,
         header = {
@@ -94,14 +91,14 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
                     Title("MTZet")
                     Text("V${BuildConfig.VERSION_NAME}", color = C.Sub, fontSize = 14.sp, fontStyle = FontStyle.Italic)
                 }
-                val c = if (ready) C.GreenText else C.OrangeText
+                val c = if (direct || vm.connected) C.GreenText else C.OrangeText
                 Row(
                     Modifier.height(48.dp).clip(CircleShape).background(Color(0xFF1B1C24)).border(1.dp, c.copy(alpha = 0.4f), CircleShape)
                         .clickable(role = Role.Button) { vm.open(Screen.LINK) }.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(c))
-                    Text(via ?: if (hasThemes) "Terkunci" else "Tidak siap", color = c, fontSize = 15.sp)
+                    Text(if (direct) "Tema lengkap" else vm.active?.label ?: "Terbatas", color = c, fontSize = 15.sp)
                 }
                 Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { vm.open(Screen.HELP) }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Help, "Bantuan", Modifier.size(28.dp), tint = C.Ink)
@@ -126,49 +123,24 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
                     Phone(null, 80.dp, 13f, Modifier.align(Alignment.TopCenter).padding(top = 12.dp).wrapContentHeight(Alignment.Top, unbounded = true))
                 }
             }
-            Card(if (ready) Tint.Green else Tint.Red, padding = PaddingValues(20.dp)) {
+            Card(Tint.Green, padding = PaddingValues(20.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    val c = if (ready) C.Green else Color(0xFFDC2626)
-                    Box(Modifier.size(52.dp).shadow(18.dp, CircleShape, ambientColor = c, spotColor = c).clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
-                        Icon(if (ready) Icons.Check else Icons.Warn, null, Modifier.size(30.dp), tint = Color.White)
+                    Box(Modifier.size(52.dp).shadow(18.dp, CircleShape, ambientColor = C.Green, spotColor = C.Green).clip(CircleShape).background(C.Green), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Check, null, Modifier.size(30.dp), tint = Color.White)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Title(
-                            when {
-                                !hasThemes -> "Aplikasi Tema tidak ada"
-                                ready -> "Siap memasang tema"
-                                else -> "Pemasangan terkunci"
-                            },
-                            size = 21,
-                        )
-                        Soft(
-                            when {
-                                direct -> "Langsung, tanpa aplikasi tambahan"
-                                via != null -> "Lewat $via"
-                                hasThemes -> "Oleh aplikasi Tema versi ${vm.themeAppVersion}"
-                                else -> "Diperlukan untuk memasang .mtz"
-                            },
-                            size = 15,
-                        )
-                        Soft(
-                            when {
-                                !hasThemes -> "Aplikasi ini hanya untuk HP Xiaomi, Redmi, dan POCO."
-                                ready -> "Pilih file, lalu tekan Terapkan."
-                                else -> "Wallpaper dan nada tetap bisa dipasang langsung."
-                            },
-                        )
+                        Title(if (direct) "Siap memasang tema" else "Siap pasang langsung", size = 21)
+                        Soft(if (direct) "Tema lengkap, tanpa aplikasi tambahan" else "Wallpaper dan nada dari file .mtz", size = 15)
+                        Soft(if (direct) "Pilih file, lalu tekan Terapkan." else "Tanpa aplikasi Tema, Shizuku, atau iAdb.")
                     }
                 }
                 Timeline(
-                    listOf("Buka kunci" to if (ready) "Selesai" else "Berikutnya", "Pilih file" to if (ready) "Berikutnya" else "Nanti", "Terapkan" to "Nanti"),
-                    if (ready) 1 else 0,
+                    if (direct) listOf("Pilih file" to "Berikutnya", "Pasang" to "Nanti", "Terapkan" to "Nanti")
+                    else listOf("Pilih file" to "Berikutnya", "Pilih bagian" to "Nanti", "Pasang" to "Nanti"),
+                    0,
                 )
             }
-            if (ready || !hasThemes) BigButton("Pilih file .mtz", Icons.Folder, onClick = pick)
-            else {
-                BigButton("Buka kunci", Icons.Lock) { vm.showUnlock = true }
-                BigButton("Pilih file .mtz", Icons.Folder, primary = false, onClick = pick)
-            }
+            BigButton("Pilih file .mtz", Icons.Folder, onClick = pick)
         },
         second = {
             vm.lastInstalled?.let { t ->
@@ -177,28 +149,22 @@ fun HomeScreen(vm: MainViewModel, pick: () -> Unit) {
                     Item(t.title, ago(t.lastInstalledAt), lead = { Phone(t, 40.dp) }) { Arrow() }
                 }
             }
-            Section("Syarat pemasangan", Leaf)
+            Section("Yang bisa dipasang di HP ini", Leaf)
             Card(padding = listPadding) {
-                Item("Aplikasi Tema", vm.themeAppVersion?.let { "Versi $it" } ?: "Tidak ditemukan", lead = { Dot(if (hasThemes) Mood.Good else Mood.Bad) }) {
-                    Chip(if (hasThemes) "Siap" else "Tidak ada", if (hasThemes) Mood.Good else Mood.Bad)
-                }
+                Item("Wallpaper", "Layar utama dan layar kunci", lead = { IconTile(Icons.Image, Tile.Pink) }) { Chip("Bisa") }
+                Divider()
+                Item("Nada", "Dering, notifikasi, dan alarm", lead = { IconTile(Icons.Music, Tile.Red) }) { Chip("Bisa") }
                 Divider()
                 Item(
-                    "Pintu pemasangan",
-                    when (vm.tester) {
-                        ThemeInstaller.TesterState.USABLE -> "Terbuka untuk aplikasi lain"
-                        ThemeInstaller.TesterState.LOCKED -> "Dikunci oleh aplikasi Tema"
-                        ThemeInstaller.TesterState.MISSING -> if (vm.connected) "Tidak ada, memakai koleksi Tema" else "Tidak ada di versi ini"
+                    "Ikon, font, bilah status",
+                    when {
+                        direct -> "Lewat aplikasi Tema"
+                        vm.themeAppVersion == null -> "Hanya di HP Xiaomi, Redmi, dan POCO"
+                        else -> "Perlu lisensi dari Xiaomi"
                     },
-                    lead = { Dot(if (direct) Mood.Good else Mood.Warn) },
-                ) { Chip(if (direct) "Terbuka" else if (vm.tester == ThemeInstaller.TesterState.LOCKED) "Terkunci" else "Tidak ada", if (direct) Mood.Good else Mood.Warn) }
-                Divider()
-                Item(
-                    "Shizuku atau iAdb",
-                    vm.active?.let { "${it.label} tersambung" } ?: "Cadangan jika terkunci",
-                    onClick = { vm.open(Screen.LINK) },
-                    lead = { if (vm.connected) Dot(Mood.Good) else IconTile(Icons.Wifi, Tile.Slate, 32.dp) },
-                ) { Chip(if (vm.connected) "Aktif" else "Opsional", if (vm.connected) Mood.Good else Mood.Info) }
+                    onClick = { vm.open(Screen.HELP) },
+                    lead = { IconTile(Icons.Apps, Tile.Orange) },
+                ) { if (direct) Chip("Bisa") else Chip("Terbatas", Mood.Warn) }
             }
         },
     )
@@ -238,7 +204,7 @@ fun LinkScreen(vm: MainViewModel) {
     }
     Page(
         vm,
-        header = { TopBar(vm, "Koneksi", if (vm.direct) "Tidak diperlukan, HP ini bisa memasang langsung" else "Opsional, dipakai jika pemasangan terkunci") },
+        header = { TopBar(vm, "Koneksi", if (vm.direct) "Tidak diperlukan, HP ini bisa memasang langsung" else "Opsional, hanya untuk mencoba tema lengkap") },
         first = {
             Pills(Method.entries.map { it.label }, tab, fill = true) { tab = it }
             Hero(
@@ -359,6 +325,8 @@ fun DetailScreen(vm: MainViewModel) {
     val t = vm.selected ?: return
     val r = vm.report
     var askDelete by remember { mutableStateOf(false) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    var askFull by remember { mutableStateOf(false) }
     Page(
         vm,
         header = { TopBar(vm, t.title, "${size(t.sizeBytes)}, versi ${t.version}") },
@@ -399,11 +367,24 @@ fun DetailScreen(vm: MainViewModel) {
                     }
                 }
             }
-            if (r != null && r.parts.isNotEmpty()) {
-                Section(if (vm.direct) "Bagian yang dipasang" else "Tema lengkap", Orange)
-                if (!vm.direct) Soft("Ikon, font, dan bilah status hanya bisa diganti oleh aplikasi Tema. Xiaomi memeriksa lisensinya dan bisa menolak.")
+            if (r != null && r.broken == null && vm.directItems.isEmpty() && !vm.direct) {
+                Card(Tint.Amber) {
+                    Strong("Tidak ada yang bisa dipasang langsung")
+                    Soft("Tema ini tidak berisi wallpaper atau nada biasa.")
+                }
+            }
+            if (r != null && r.parts.isNotEmpty() && !vm.direct) {
+                Card(padding = listPadding) {
+                    Item("Lanjutan: tema lengkap", "Ikon, font, dan bilah status", onClick = { advanced = !advanced }, lead = { IconTile(Icons.Palette, Tile.Indigo) }) {
+                        Icon(Icons.Go, if (advanced) "Tutup" else "Buka", Modifier.size(24.dp).rotate(if (advanced) 90f else 0f), tint = C.Sub)
+                    }
+                }
+            }
+            if (r != null && r.parts.isNotEmpty() && (vm.direct || advanced)) {
+                Section("Bagian yang dipasang", Orange)
                 PartGrid(r.parts.sortedBy { it.ordinal }, vm.picked, vm::togglePart)
                 if (vm.picked != r.parts) Soft("Tema yang dipasang sebagian bisa ditolak oleh beberapa versi aplikasi Tema.", color = C.OrangeText)
+                if (!vm.direct) BigButton("Coba tema lengkap", Icons.Palette, primary = false, enabled = r.broken == null && vm.picked.isNotEmpty()) { askFull = true }
             }
             Card(padding = listPadding) {
                 Item("Bagikan file .mtz", onClick = { vm.share(t) }, lead = { IconTile(Icons.Up, Tile.Pink) }) { Arrow() }
@@ -412,25 +393,33 @@ fun DetailScreen(vm: MainViewModel) {
             }
         },
         action = {
-            val n = vm.picked.size
             val ok = r != null && r.broken == null
-            val canDirect = ok && vm.directItems.isNotEmpty()
-            // Selama pintu resmi masih ada, tema lengkap jadi pilihan utama; di HyperOS 4 pemasangan langsung lebih pasti
-            if (canDirect && !vm.direct) BigButton("Pasang langsung", Icons.Check, enabled = vm.directPicked.isNotEmpty()) { vm.installDirect(t) }
-            BigButton(
-                when {
-                    r == null -> "Memeriksa file"
-                    r.broken != null -> "File tidak bisa dipasang"
-                    n == 0 -> "Pilih minimal satu bagian"
-                    !vm.direct -> "Coba tema lengkap"
-                    n == r.parts.size -> "Pasang semua"
-                    else -> "Pasang $n bagian"
-                },
-                Icons.Palette, primary = vm.direct || !canDirect, enabled = ok && n > 0,
-            ) { vm.startInstall(t, vm.picked) }
+            val n = if (vm.direct) vm.picked.size else vm.directPicked.size
+            val label = when {
+                r == null -> "Memeriksa file"
+                r.broken != null -> "File tidak bisa dipasang"
+                !vm.direct && vm.directItems.isEmpty() -> "Tidak ada yang bisa dipasang langsung"
+                n == 0 -> "Pilih minimal satu bagian"
+                !vm.direct -> "Pasang langsung"
+                n == r.parts.size -> "Pasang semua"
+                else -> "Pasang $n bagian"
+            }
+            BigButton(label, if (vm.direct) Icons.Palette else Icons.Check, enabled = ok && n > 0) {
+                if (vm.direct) vm.startInstall(t, vm.picked) else vm.installDirect(t)
+            }
+            // Di HP dengan pintu resmi, wallpaper dan nada tetap bisa dipasang terpisah
+            if (vm.direct && ok && vm.directItems.isNotEmpty()) BigButton("Pasang langsung", primary = false, enabled = vm.directPicked.isNotEmpty()) { vm.installDirect(t) }
         },
     )
     if (askDelete) Confirm("Hapus ${t.title}?", "File di koleksi aplikasi ini dihapus. Tema yang sudah terpasang di HP tidak berubah.", "Hapus", { vm.delete(t) }) { askDelete = false }
+    if (askFull) {
+        Confirm(
+            "Coba tema lengkap?",
+            "Tema dimasukkan ke aplikasi Tema, lalu Xiaomi memeriksa lisensinya. Tema dari luar toko biasanya ditolak dengan pesan downloadRight|413, dan MTZet tidak bisa mengubahnya." +
+                if (vm.connected) "" else " Shizuku atau iAdb mungkin diperlukan.",
+            "Tetap coba", { vm.startInstall(t, vm.picked) },
+        ) { askFull = false }
+    }
 }
 
 @Composable
@@ -789,7 +778,7 @@ fun HelpScreen(vm: MainViewModel) = Page(
     second = {
         Section("Koneksi dan keamanan", Sky)
         Card(padding = listPadding) {
-            Answer("Apakah harus pakai Shizuku atau iAdb?", "Tidak. MTZet memasang langsung selama aplikasi Tema tidak menguncinya. Kalau terkunci, coba Buka kunci di Beranda dulu.")
+            Answer("Apakah harus pakai Shizuku atau iAdb?", "Tidak untuk wallpaper dan nada. Keduanya hanya dipakai saat kamu mencoba tema lengkap di HP yang pintu pemasangannya sudah ditutup Xiaomi.")
             Divider()
             Answer("Shizuku atau iAdb mati sendiri", "Biasanya setelah HP dimulai ulang. Buka aplikasinya, nyalakan lagi, lalu kembali ke MTZet.")
             Divider()

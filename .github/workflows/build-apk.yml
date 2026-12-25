@@ -84,7 +84,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: pasang-tema-uji
-      JUDUL: MTZet 0.5 (versi uji)
+      JUDUL: MTZet 0.6 (versi uji)
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -92,11 +92,11 @@ jobs:
       - name: Terbitkan versi uji
         run: |
           cat > catatan.md <<'CATATAN'
-          Versi uji aplikasi MTZet untuk HyperOS dan MIUI. Pemasangan tema belum teruji di HP Xiaomi.
+          Versi uji aplikasi MTZet untuk HyperOS dan MIUI. Pemasangan langsung belum teruji di HP Xiaomi.
 
           1. Unduh **MTZet-uji.apk** dan pasang di HP.
-          2. Jika Beranda menulis Pemasangan terkunci, tekan Buka kunci dan ikuti langkahnya. Shizuku atau iAdb hanya cadangan.
-          3. Pilih file .mtz, tekan Pasang, lalu tekan Terapkan di aplikasi Tema.
+          2. Pilih file .mtz, lalu tekan Pasang langsung untuk memasang wallpaper dan nadanya.
+          3. Tema lengkap (ikon, font, bilah status) hanya bisa jika aplikasi Tema di HP masih menerimanya. Di HyperOS 4, Xiaomi biasanya menolak tema dari luar toko.
           CATATAN
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null

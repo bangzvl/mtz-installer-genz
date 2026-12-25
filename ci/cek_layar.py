@@ -1,0 +1,116 @@
+"""Membuka aplikasi di emulator, menelusuri layarnya, dan menyimpan tangkapan layar."""
+import io, os, re, struct, subprocess, sys, time, zipfile, zlib
+
+PKG = "com.bangzvl.pasangtema"
+OUT = "layar"
+os.makedirs(OUT, exist_ok=True)
+
+
+def adb(*a, binary=False):
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=90)
+    return r.stdout if binary else (r.stdout + r.stderr).decode(errors="replace")
+
+
+def alive(step):
+    if not adb("shell", "pidof", PKG).strip():
+        print(adb("logcat", "-d", "-b", "crash"))
+        sys.exit(f"Aplikasi mati di langkah: {step}")
+
+
+def shot(name):
+    alive(name)
+    open(f"{OUT}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", binary=True))
+
+
+def nodes():
+    for _ in range(4):
+        adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        xml = adb("shell", "cat", "/sdcard/ui.xml")
+        if "<node" in xml:
+            return re.findall(r'<node[^>]*?text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+        time.sleep(1)
+    return []
+
+
+def tap(label, last=False):
+    for _ in range(4):
+        hit = [n for n in nodes() if label in (n[0], n[1])]
+        if hit:
+            _, _, a, b, c, d = hit[-1 if last else 0]
+            adb("shell", "input", "tap", str((int(a) + int(c)) // 2), str((int(b) + int(d)) // 2))
+            time.sleep(1.5)
+            return
+        adb("shell", "input", "swipe", "500", "1500", "500", "900", "300")
+        time.sleep(1)
+    shot("galat")
+    sys.exit(f"Tidak menemukan: {label}")
+
+
+def png(w, h, rgb):
+    row = b"\0" + bytes(rgb) * w
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * h)) + chunk(b"IEND", b"")
+
+
+def sample(path):
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as z:
+        z.writestr("advance/manifest.xml", "<Lockscreen/>")
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("description.xml", "<theme><title>Contoh Uji</title><designer>Tim Uji</designer><version>1.2</version><uiVersion>14</uiVersion></theme>")
+        z.writestr("preview/preview_launcher_0.png", png(270, 585, (32, 110, 140)))
+        z.writestr("icons", inner.getvalue())
+        z.writestr("lockscreen", inner.getvalue())
+        z.writestr("wallpaper/default_wallpaper.jpg", b"x" * 2000)
+        z.writestr("com.android.systemui", inner.getvalue())
+
+
+adb("install", "-r", "Pasang-Tema-uji.apk")
+adb("logcat", "-c")
+adb("shell", "am", "start", "-n", f"{PKG}/com.mtzinstaller.app.MainActivity")
+time.sleep(1.6)
+shot("0-splash")
+time.sleep(6)
+shot("1-popup")
+tap("Nanti saja")
+shot("2-beranda")
+for tab in ("Tema", "Gabung", "Alat", "Penjaga"):
+    tap(tab, last=True)
+    shot("3-" + tab.lower())
+tap("Beranda", last=True)
+tap("Bantuan")
+shot("4-bantuan")
+adb("shell", "input", "keyevent", "BACK")
+time.sleep(1)
+tap("Terputus")
+shot("5-koneksi")
+
+sample("contoh.mtz")
+adb("push", "contoh.mtz", "/sdcard/Download/contoh.mtz")
+adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary")
+time.sleep(3)
+found = adb("shell", "content", "query", "--uri", "content://media/external/file", "--projection", "_id:_display_name")
+m = re.search(r"_id=(\d+), _display_name=contoh\.mtz", found)
+if not m:
+    sys.exit("File contoh tidak terindeks")
+print(adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-t", "application/octet-stream", "-d", f"content://media/external/file/{m[1]}",
+          "--grant-read-uri-permission", "-n", f"{PKG}/com.mtzinstaller.app.MainActivity"))
+time.sleep(5)
+shot("6-detail")
+texts = [n[0] for n in nodes()]
+assert "Contoh Uji" in texts, texts
+assert "Layar kunci berisi skrip" in texts, texts
+tap("Pasang semua")
+time.sleep(4)
+shot("7-memasang")
+print([n[0] for n in nodes() if n[0]])
+print(adb("shell", "ls", "-l", "/sdcard/Download/PasangTema/"))
+adb("shell", "wm", "size", "2000x1400")
+adb("shell", "wm", "density", "240")
+time.sleep(4)
+shot("8-tablet")
+crash = adb("logcat", "-d", "-b", "crash")
+if PKG in crash:
+    print(crash)
+    sys.exit("Ada crash")
+print("Semua layar terbuka tanpa crash")

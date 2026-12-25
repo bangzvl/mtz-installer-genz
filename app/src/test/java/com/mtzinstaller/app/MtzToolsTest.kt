@@ -19,7 +19,7 @@ class MtzToolsTest {
         ZipOutputStream(b).use { z -> entries.forEach { (n, d) -> z.putNextEntry(ZipEntry(n)); z.write(d); z.closeEntry() } }
     }.toByteArray()
 
-    private fun file(vararg entries: Pair<String, ByteArray>): File = File.createTempFile("t", ".mtz").apply { writeBytes(zip(*entries)); deleteOnExit() }
+    private fun file(vararg entries: Pair<String, ByteArray>): File = File.createTempFile("ujit", ".mtz").apply { writeBytes(zip(*entries)); deleteOnExit() }
 
     private fun theme(id: String, title: String, author: String, f: File) = MtzTheme(id, title, author, "1", "", f.length(), f.path, null, 0)
 
@@ -47,14 +47,14 @@ class MtzToolsTest {
 
     @Test
     fun filterKeepsOnlyChosenParts() {
-        val out = File.createTempFile("o", ".mtz")
+        val out = File.createTempFile("ujio", ".mtz")
         MtzTools.filter(file(desc, icons, lock, wall), out, setOf(ThemePart.ICONS))
         assertEquals(setOf("description.xml", "icons"), names(out))
     }
 
     @Test
     fun filterDropsUnsafeNames() {
-        val out = File.createTempFile("o", ".mtz")
+        val out = File.createTempFile("ujio", ".mtz")
         MtzTools.filter(file(desc, icons, "fonts/../../x.ttf" to byteArrayOf(1)), out, ThemePart.entries.toSet())
         assertFalse(names(out).any { ".." in it })
     }
@@ -63,7 +63,7 @@ class MtzToolsTest {
     fun mergeTakesEachPartFromItsSourceAndKeepsAuthors() {
         val a = theme("a", "A", "Budi & Co", file(desc, icons, "wallpaper/default_wallpaper.jpg" to byteArrayOf(9)))
         val b = theme("b", "B", "Sari", file(desc, wall, lock))
-        val out = File.createTempFile("m", ".mtz")
+        val out = File.createTempFile("ujim", ".mtz")
         MtzTools.merge("Campuran <1>", mapOf(ThemePart.ICONS to a, ThemePart.WALLPAPER to b), out)
         assertEquals(setOf("description.xml", "icons", "wallpaper/default_wallpaper.jpg"), names(out))
         ZipFile(out).use { z ->

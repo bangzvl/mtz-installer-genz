@@ -72,7 +72,7 @@ object C {
 }
 
 /** Nuansa kartu sesuai desain. */
-enum class Tint(vararg val colors: Color) {
+enum class Tint(a: Color, b: Color, c: Color = b) {
     Plain(Color(0xFF25262E), Color(0xFF1B1C22)),
     Green(Color(0xFF1C2E27), Color(0xFF222329), Color(0xFF1B2F27)),
     Violet(Color(0xFF23242C), Color(0xFF3A3260)),
@@ -80,7 +80,9 @@ enum class Tint(vararg val colors: Color) {
     Teal(Color(0xFF1D2725), Color(0xFF174536)),
     Blue(Color(0xFF22242D), Color(0xFF2C3166)),
     Amber(Color(0xFF25262A), Color(0xFF3B3420)),
-    Pink(Color(0xFF27252B), Color(0xFF402B3D)),
+    Pink(Color(0xFF27252B), Color(0xFF402B3D));
+
+    val colors = listOf(a, b, c).distinct()
 }
 
 enum class Tile(val a: Color, val b: Color) {
@@ -129,7 +131,7 @@ fun Section(text: String, color: Color = Color(0xFF7C5CF6)) = Row(verticalAlignm
 
 fun Modifier.cardLook(tint: Tint, radius: Dp = 26.dp): Modifier {
     val shape = RoundedCornerShape(radius)
-    return clip(shape).background(Brush.linearGradient(tint.colors.toList())).border(1.dp, C.Line, shape)
+    return clip(shape).background(Brush.linearGradient(tint.colors)).border(1.dp, C.Line, shape)
 }
 
 @Composable

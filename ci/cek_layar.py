@@ -114,3 +114,13 @@ if PKG in crash:
     print(crash)
     sys.exit("Ada crash")
 print("Semua layar terbuka tanpa crash")
+
+# Pratinjau kecil di log, supaya tampilan bisa dicek tanpa mengunduh artifact
+import base64
+from PIL import Image
+for f in sorted(os.listdir(OUT)):
+    im = Image.open(f"{OUT}/{f}").convert("RGB")
+    im.thumbnail((900, 860))
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=62)
+    print(f"PRATINJAU {f} {base64.b64encode(b.getvalue()).decode()}")

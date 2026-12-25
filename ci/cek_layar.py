@@ -142,8 +142,11 @@ print(adb("install", "alat-uji/tema-tiruan-terkunci-debug.apk"))
 open_home()
 wait_for("Pemasangan terkunci")
 shot("7-terkunci")
-tap("Buka kunci")
+tap("Buka kunci", last=True)  # yang pertama adalah tulisan di garis langkah
+wait_for("Buka kunci pemasangan", 20)
 shot("7-panduan-kunci")
+tap("Pakai Shizuku atau iAdb")
+wait_for("Koneksi", 20)
 adb("shell", "input", "keyevent", "BACK")
 
 # Aplikasi Tema versi terbuka: tema harus terkirim langsung, tanpa Shizuku atau iAdb

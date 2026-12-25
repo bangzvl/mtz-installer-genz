@@ -11,26 +11,17 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.mtzinstaller.app.shell.ShellResult
 import java.io.File
 
-/**
- * Memasang tema lewat aplikasi Tema bawaan Xiaomi (com.android.thememanager).
- *
- * Xiaomi sering mengubah/menghapus "pintu masuk" untuk tema dari luar, jadi beberapa rute
- * dicoba berurutan dan setiap rute DICEK dulu lewat PackageManager sebelum dipanggil:
- *
- *  1. Tester lama  : ApplyThemeForScreenshot + action "support3.0" (Tema Global 2.15.x–3.0.5.x).
- *  2. Buka file    : ACTION_VIEW file .mtz langsung ke aplikasi Tema (jika versi itu mendukung).
- *  3. File Manager : serahkan file ke File Manager Xiaomi, yang meneruskannya ke importer Tema.
- *  4. Manual       : buka layar tema lokal / aplikasi Tema + panduan.
- */
+/** Menyerahkan file .mtz ke aplikasi Tema bawaan Xiaomi (com.android.thememanager). */
 object ThemeInstaller {
 
     const val THEME_MANAGER = "com.android.thememanager"
     private const val TESTER_ACTIVITY = "com.android.thememanager.ApplyThemeForScreenshot"
     private const val TESTER_ACTION = "com.android.thememanager.support3.0"
     private const val RESOURCE_TAB_ACTIVITY = "com.android.thememanager.ThemeResourceTabActivity"
-    private const val EXPORT_FOLDER = "MtzInstaller"
+    private const val EXPORT_FOLDER = "PasangTema"
     private val MTZ_MIME_TYPES = listOf(
         "application/vnd.miui.mtz",
         "application/x-mtz",
@@ -39,20 +30,6 @@ object ThemeInstaller {
     )
 
     data class Exported(val path: String, val uri: Uri)
-
-    sealed interface LaunchResult {
-        /** Aplikasi Tema langsung dibuka dengan tema ini. */
-        data object Applied : LaunchResult
-        /** File diserahkan ke aplikasi lain (Tema/File Manager); pengguna tinggal konfirmasi. */
-        data class HandedOff(val via: String) : LaunchResult
-        /** Tidak ada rute otomatis di versi Tema ini. */
-        data class ManualImportNeeded(
-            val path: String,
-            val themeAppVersion: String?,
-            val testerState: TesterState,
-            val canRevertThemeApp: Boolean,
-        ) : LaunchResult
-    }
 
     fun isThemeManagerAvailable(context: Context): Boolean = themeManagerVersion(context) != null
 
@@ -91,7 +68,7 @@ object ThemeInstaller {
 
     /**
      * Aplikasi Tema tidak bisa membaca folder privat aplikasi ini, jadi file disalin ke
-     * Download/MtzInstaller lewat MediaStore (tanpa izin tambahan di Android 10+).
+     * Download/PasangTema lewat MediaStore (tanpa izin tambahan di Android 10+).
      */
     fun exportToPublic(context: Context, theme: MtzTheme): Exported {
         val resolver = context.contentResolver
@@ -132,31 +109,43 @@ object ThemeInstaller {
         return Exported(File(File(downloads, EXPORT_FOLDER), finalName).absolutePath, uri)
     }
 
-    fun launchApply(context: Context, exported: Exported): LaunchResult {
+    /** Satu cara menyerahkan tema ke aplikasi Tema. [run] mengembalikan null jika berhasil, atau pesan galat. */
+    class Route(val label: String, val run: suspend () -> String?)
+
+    /**
+     * Semua cara yang masuk akal di HP ini, dari yang paling langsung. Aplikasi Tema bisa terbuka tanpa
+     * benar-benar memasang, jadi pengguna dapat mencoba cara berikutnya dari layar proses.
+     */
+    fun routes(context: Context, exported: Exported, shellReady: Boolean, shell: suspend (List<String>) -> ShellResult): List<Route> {
         val pm = context.packageManager
-
-        // 1) Tester lama — kontrak persis yang terverifikasi di Tema Global 2.15.x / 3.0.x
-        legacyTesterIntents(context, exported.path)
-            .firstOrNull { pm.resolveActivity(it, 0)?.activityInfo?.exported == true }
-            ?.let { if (start(context, it)) return LaunchResult.Applied }
-
-        // 2) Versi Tema yang masih menerima "buka file .mtz" secara langsung
-        MTZ_MIME_TYPES.forEach { mime ->
-            val open = viewIntent(exported.uri, mime).setPackage(THEME_MANAGER)
-            if (open.resolveActivity(pm) != null && start(context, open)) {
-                return LaunchResult.HandedOff("Tema")
+        val out = mutableListOf<Route>()
+        legacyTesterIntents(context, exported.path).forEachIndexed { i, intent ->
+            if (pm.resolveActivity(intent, 0)?.activityInfo?.exported == true) {
+                out += Route("Langsung ${i + 1}") { if (start(context, intent)) null else "Aplikasi Tema menolak dibuka" }
             }
         }
+        if (shellReady) {
+            shellVariants(context, exported.path).forEachIndexed { i, cmd ->
+                out += Route("Lewat izin shell ${i + 1}") {
+                    val r = shell(cmd)
+                    if (r.ok && !r.output.contains("Error", true) && !r.output.contains("Exception")) null
+                    else r.output.lineSequence().firstOrNull { "Exception" in it || "Error" in it }?.trim()?.take(220)
+                        ?: "Perintah gagal (kode ${r.code})"
+                }
+            }
+        }
+        MTZ_MIME_TYPES.map { viewIntent(exported.uri, it).setPackage(THEME_MANAGER) }
+            .firstOrNull { it.resolveActivity(pm) != null }
+            ?.let { open -> out += Route("Buka file") { if (start(context, open)) null else "Aplikasi Tema menolak file ini" } }
+        return out
+    }
 
-        // (Rute File Manager tidak lagi dijalankan otomatis: di beberapa HP ia membuka pemilih
-        //  aplikasi acak / meminta "temp.mtz" di root. Sekarang jadi pilihan manual yang dipandu.)
-
-        // 4) Tidak ada rute otomatis
-        return LaunchResult.ManualImportNeeded(
-            path = exported.path,
-            themeAppVersion = themeManagerVersion(context),
-            testerState = testerState(context),
-            canRevertThemeApp = isThemeManagerUpdated(context),
+    private fun shellVariants(context: Context, path: String): List<List<String>> {
+        val base = listOf("am", "start", "-n", "$THEME_MANAGER/$TESTER_ACTIVITY", "--es", "theme_file_path", path)
+        return listOf(
+            base + listOf("-a", TESTER_ACTION, "--es", "api_called_from", context.packageName, "--el", "theme_apply_flags", "-1", "--el", "theme_remove_flags", "-1"),
+            base + listOf("-a", Intent.ACTION_MAIN, "--es", "api_called_from", "ThemeEditor"),
+            base + listOf("-a", Intent.ACTION_MAIN, "--es", "api_called_from", "ThemeEditor", "--es", "ver2_step", "ver2_step_apply"),
         )
     }
 
@@ -203,38 +192,7 @@ object ThemeInstaller {
         return start(context, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    // ---------- temp.mtz di root (diminta oleh importer Tema di sebagian versi) ----------
-
-    /** True jika aplikasi punya izin "Akses semua file" (dibutuhkan untuk menulis ke root penyimpanan). */
-    fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()
-
-    /** Membuka halaman izin "Akses semua file" untuk aplikasi ini. */
-    fun requestAllFilesAccess(context: Context): Boolean =
-        start(
-            context,
-            Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        ) || start(context, Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-
-    /** Menyalin tema ke /sdcard/temp.mtz (butuh izin Akses semua file). */
-    fun writeRootTemp(theme: MtzTheme): String {
-        @Suppress("DEPRECATION")
-        val target = File(Environment.getExternalStorageDirectory(), "temp.mtz")
-        File(theme.filePath).copyTo(target, overwrite = true)
-        return target.absolutePath
-    }
-
-    /** Membuka File Manager Xiaomi di halaman utama penyimpanan (tempat temp.mtz). */
-    fun openFileManager(context: Context): Boolean {
-        val pm = context.packageManager
-        val fm = pm.getLaunchIntentForPackage("com.mi.android.globalFileexplorer")
-            ?: pm.getLaunchIntentForPackage("com.android.fileexplorer")
-            ?: pm.getLaunchIntentForPackage("com.google.android.apps.nbu.files")
-            ?: return false
-        return start(context, fm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-
-    /** Membuka File Manager di folder Download/MtzInstaller (best effort). */
+    /** Membuka File Manager di folder Download/PasangTema (best effort). */
     fun openExportFolder(context: Context): Boolean {
         val folder = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2F$EXPORT_FOLDER")
         val viaFm = Intent(Intent.ACTION_VIEW).setDataAndType(folder, "vnd.android.document/directory")
@@ -269,7 +227,7 @@ object ThemeInstaller {
     fun diagnose(context: Context): String {
         val pm = context.packageManager
         val sb = StringBuilder()
-        sb.appendLine("== MTZ Installer gen Z — laporan HP ==")
+        sb.appendLine("== Pasang Tema — laporan HP ==")
         sb.appendLine("HP        : ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         sb.appendLine("Android   : ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         sb.appendLine("ROM       : ${Build.VERSION.INCREMENTAL}")

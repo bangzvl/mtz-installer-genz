@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -17,21 +17,17 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
+      # Kunci debug yang sama dipakai ulang supaya APK baru bisa menimpa yang lama
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: pasang-tema-debug-keystore-v1
+      - name: Test dan build APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk MTZ-Installer-genZ.apk
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk Pasang-Tema-uji.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MTZ-Installer-genZ-apk
-          path: MTZ-Installer-genZ.apk
-      - name: Publish to Releases
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: MTZ Installer gen Z (build terbaru)
-          body: APK terbaru. Unduh MTZ-Installer-genZ.apk lalu pasang di HP Android.
-          files: MTZ-Installer-genZ.apk
-          make_latest: true
+          name: Pasang-Tema-uji
+          path: Pasang-Tema-uji.apk

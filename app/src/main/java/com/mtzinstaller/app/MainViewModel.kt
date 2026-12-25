@@ -2,385 +2,421 @@ package com.mtzinstaller.app
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.mtzinstaller.app.data.CatalogItem
-import com.mtzinstaller.app.data.CatalogRepository
 import com.mtzinstaller.app.data.MtzParser
 import com.mtzinstaller.app.data.MtzTheme
+import com.mtzinstaller.app.data.MtzTools
 import com.mtzinstaller.app.data.ThemeInstaller
+import com.mtzinstaller.app.data.ThemePart
 import com.mtzinstaller.app.data.ThemeStore
-import kotlinx.coroutines.CancellationException
+import com.mtzinstaller.app.shell.LinkState
+import com.mtzinstaller.app.shell.Method
+import com.mtzinstaller.app.shell.ShellBridge
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
+enum class Screen { HOME, THEMES, MIX, TOOLS, GUARD, LINK, DETAIL, INSTALL, HELP }
+
+enum class Phase { WORKING, OPENED, DONE, FAILED }
+
+/** Keadaan layar "Memasang". */
+data class InstallState(
+    val theme: MtzTheme,
+    val phase: Phase = Phase.WORKING,
+    val prepared: Boolean = false,
+    val partCount: Int = 0,
+    val routeLabel: String? = null,
+    val hasNext: Boolean = false,
+    val error: String? = null,
+)
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
-
+    private val ctx: Context get() = getApplication()
     private val store = ThemeStore(app)
-
-    private val _themes = MutableStateFlow(store.load().sortedByDescending { it.addedAt })
-    val themes: StateFlow<List<MtzTheme>> = _themes.asStateFlow()
+    private val prefs = app.getSharedPreferences("pasang_tema", Context.MODE_PRIVATE)
+    private val logFile = File(app.filesDir, "aktivitas.log")
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val messages: SharedFlow<String> = _messages.asSharedFlow()
+    val messages = _messages.asSharedFlow()
 
-    var onboardingDone by mutableStateOf(store.onboardingDone)
+    var themes by mutableStateOf(store.load().sortedByDescending { it.addedAt })
         private set
-
-    /** Pesan loading; null jika tidak sedang memproses. */
     var busy by mutableStateOf<String?>(null)
         private set
 
-    var selectedId by mutableStateOf<String?>(null)
+    // ---------- Navigasi ----------
+    val stack = mutableStateListOf(Screen.HOME)
+    val screen: Screen get() = stack.last()
 
-    /** Diisi jika aplikasi Tema tidak bisa dipanggil otomatis. */
-    var manualHelp by mutableStateOf<ThemeInstaller.LaunchResult.ManualImportNeeded?>(null)
-    var manualHelpTheme: MtzTheme? = null
+    fun open(s: Screen) {
+        if (s == screen) return
+        if (s.ordinal <= Screen.GUARD.ordinal) {
+            stack.clear()
+            if (s != Screen.HOME) stack.add(Screen.HOME)
+        }
+        stack.add(s)
+    }
+
+    fun back() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    // ---------- Popup Facebook ----------
+    var showFollow by mutableStateOf(!prefs.getBoolean("follow_hidden", false))
         private set
 
-    // Status aplikasi Tema — dihitung ulang setiap aplikasi dibuka kembali (onResume)
-    var themeManagerAvailable by mutableStateOf(false)
+    fun closeFollow(never: Boolean) {
+        if (never) prefs.edit().putBoolean("follow_hidden", true).apply()
+        showFollow = false
+    }
+
+    // ---------- Koneksi ----------
+    var method by mutableStateOf(if (prefs.getString("method", null) == Method.ROOT.name) Method.ROOT else Method.SHIZUKU)
         private set
-    var themeManagerVersion by mutableStateOf<String?>(null)
+    var shizuku by mutableStateOf(LinkState.NOT_RUNNING)
         private set
-    var themeTester by mutableStateOf(ThemeInstaller.TesterState.MISSING)
+    var root by mutableStateOf(LinkState.NO_PERMISSION)
         private set
-    var themeUpdated by mutableStateOf(false)
+    val connected: Boolean get() = (if (method == Method.ROOT) root else shizuku) == LinkState.READY
+
+    var themeAppVersion by mutableStateOf<String?>(null)
         private set
-    val themeAutoApply: Boolean get() = themeTester == ThemeInstaller.TesterState.USABLE
-    /** Perlu setup sekali: Tema versi update yang menguncinya → kembalikan ke versi pabrik. */
-    val needsRevertSetup: Boolean get() = themeManagerAvailable && !themeAutoApply && themeUpdated
-    var showRevertGuide by mutableStateOf(false)
-    var showUpdateGuide by mutableStateOf(false)
+    var tester by mutableStateOf(ThemeInstaller.TesterState.MISSING)
+        private set
+    var themeAppUpdated by mutableStateOf(false)
+        private set
 
-    fun refreshThemeStatus() {
-        val app = getApplication<Application>()
-        themeManagerVersion = ThemeInstaller.themeManagerVersion(app)
-        themeManagerAvailable = themeManagerVersion != null
-        themeTester = ThemeInstaller.testerState(app)
-        themeUpdated = ThemeInstaller.isThemeManagerUpdated(app)
+    fun refresh() {
+        shizuku = ShellBridge.shizukuState(ctx)
+        themeAppVersion = ThemeInstaller.themeManagerVersion(ctx)
+        tester = ThemeInstaller.testerState(ctx)
+        themeAppUpdated = ThemeInstaller.isThemeManagerUpdated(ctx)
     }
 
-    // ---------- Unduhan dari tab Jelajah (MiuiThemez) ----------
-    /** id unduhan → progres (0..1, atau -1 jika ukuran tidak diketahui). */
-    val downloads = mutableStateMapOf<String, Float>()
-
-    /** Dipanggil saat browser MiuiThemez memulai unduhan file .mtz. */
-    fun downloadFromWeb(url: String, fileName: String, userAgent: String?, cookie: String?, referer: String?) {
-        val title = fileName.substringBeforeLast('.').replace('_', ' ').replace('-', ' ').trim().ifEmpty { "Tema" }
-        val item = CatalogItem(
-            id = "web:${url.hashCode()}", title = title, author = "MiuiThemez", version = "-",
-            category = "Web", description = "", sizeBytes = 0, previewUrl = null, downloadUrl = url,
-        )
-        val headers = buildMap {
-            userAgent?.let { put("User-Agent", it) }
-            cookie?.let { put("Cookie", it) }
-            referer?.let { put("Referer", it) }
-        }
-        runDownload(item, headers)
-    }
-
-    /** Judul file yang sedang diunduh (untuk popup unduhan). */
-    val downloadTitles = mutableStateMapOf<String, String>()
-    /** id unduhan yang sedang memeriksa isi file setelah selesai diunduh. */
-    val downloadVerifying = mutableStateMapOf<String, Boolean>()
-    private val downloadJobs = mutableMapOf<String, Job>()
-
-    fun cancelDownload(id: String) {
-        downloadJobs[id]?.cancel()
-    }
-
-    private fun runDownload(item: CatalogItem, headers: Map<String, String>) {
-        if (item.id in downloads) return
-        downloads[item.id] = 0f
-        downloadTitles[item.id] = item.title
-        val job = viewModelScope.launch {
-            val ctx = getApplication<Application>()
-            val tmp = File(ctx.cacheDir, "dl_${item.id.hashCode()}.mtz")
-            try {
-                val theme = withContext(Dispatchers.IO) {
-                    val self = coroutineContext[Job]
-                    CatalogRepository.download(
-                        item.downloadUrl, tmp, headers,
-                        isCancelled = { self?.isActive == false },
-                    ) { p -> downloads[item.id] = p }
-                    downloadVerifying[item.id] = true
-                    importFile(tmp, "${item.title}.mtz", item)
-                }
-                _themes.value.filter { it.sourceId == item.id }.forEach { old ->
-                    File(old.filePath).delete()
-                    old.previewPath?.let { File(it).delete() }
-                    old.extraPreviews.forEach { File(it).delete() }
-                }
-                update { listOf(theme) + it.filterNot { t -> t.sourceId == item.id } }
-                selectedId = theme.id
-                _messages.tryEmit("\"${theme.title}\" berhasil diunduh ke Koleksi")
-            } catch (e: CancellationException) {
-                _messages.tryEmit("Unduhan dibatalkan")
-            } catch (e: MtzParser.InvalidMtzException) {
-                _messages.tryEmit(e.message ?: "File tidak valid")
-            } catch (e: Exception) {
-                _messages.tryEmit("Gagal mengunduh: ${e.localizedMessage ?: e.javaClass.simpleName}")
-            } finally {
-                tmp.delete()
-                downloads.remove(item.id)
-                downloadTitles.remove(item.id)
-                downloadVerifying.remove(item.id)
-                downloadJobs.remove(item.id)
-            }
-        }
-        downloadJobs[item.id] = job
-    }
-
-    // ---------- Popup "tema terpasang" ----------
-    /** Tema yang baru dikirim ke aplikasi Tema; popup muncul saat pengguna kembali ke aplikasi ini. */
-    private var awaitingReturnFor: MtzTheme? = null
-    var successTheme by mutableStateOf<MtzTheme?>(null)
-
-    /** Tema yang menunggu izin "Akses semua file" untuk dibuatkan temp.mtz. */
-    private var pendingRootTemp: MtzTheme? = null
-
-    fun prepareRootTemp(theme: MtzTheme) {
-        val ctx = getApplication<Application>()
-        if (!ThemeInstaller.hasAllFilesAccess()) {
-            pendingRootTemp = theme
-            ThemeInstaller.requestAllFilesAccess(ctx)
-            _messages.tryEmit("Nyalakan \"Izinkan akses untuk mengelola semua file\", lalu kembali ke aplikasi")
-            return
-        }
-        viewModelScope.launch {
-            busy = "Menyiapkan temp.mtz…"
-            try {
-                withContext(Dispatchers.IO) { ThemeInstaller.writeRootTemp(theme) }
-                ThemeInstaller.openFileManager(ctx)
-                _messages.tryEmit("temp.mtz siap di penyimpanan utama. Ketuk file itu lalu pilih Tema")
-            } catch (e: Exception) {
-                _messages.tryEmit("Gagal menyiapkan temp.mtz: ${e.localizedMessage ?: e.javaClass.simpleName}")
-            } finally {
-                busy = null
-            }
+    fun connectShizuku() {
+        refresh()
+        when (shizuku) {
+            LinkState.READY -> useMethod(Method.SHIZUKU)
+            LinkState.NO_PERMISSION -> { useMethod(Method.SHIZUKU); ShellBridge.requestShizukuPermission() }
+            LinkState.NOT_RUNNING -> openApp(ShellBridge.SHIZUKU_PACKAGE)
+            else -> openStore(ShellBridge.SHIZUKU_PACKAGE)
         }
     }
 
-    fun onAppResumed() {
-        refreshThemeStatus()
-        pendingRootTemp?.let {
-            if (ThemeInstaller.hasAllFilesAccess()) {
-                pendingRootTemp = null
-                prepareRootTemp(it)
-            }
-        }
-        awaitingReturnFor?.let {
-            successTheme = _themes.value.firstOrNull { t -> t.id == it.id } ?: it
-            awaitingReturnFor = null
-        }
+    fun connectRoot() = work("Meminta izin root…") {
+        val ok = ShellBridge.checkRoot()
+        root = if (ok) LinkState.READY else LinkState.NOT_RUNNING
+        if (ok) useMethod(Method.ROOT)
+        log(if (ok) "Root diizinkan" else "Root tidak tersedia")
+        say(if (ok) "Root terhubung" else "Root tidak tersedia atau ditolak")
     }
+
+    private fun useMethod(m: Method) {
+        method = m
+        prefs.edit().putString("method", m.name).apply()
+    }
+
+    fun openApp(pkg: String) {
+        val i = ctx.packageManager.getLaunchIntentForPackage(pkg)
+        if (i == null) openStore(pkg) else ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun openStore(pkg: String) = openUrl("market://details?id=$pkg", "https://play.google.com/store/apps/details?id=$pkg")
+
+    fun openUrl(vararg urls: String) {
+        val opened = urls.any { url ->
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
+        if (!opened) say("Tidak ada aplikasi untuk membuka tautan ini")
+    }
+
+    private val stopObserving = ShellBridge.observe { viewModelScope.launch { refresh() } }
 
     init {
-        refreshThemeStatus()
+        refresh()
     }
 
-    fun finishOnboarding() {
-        store.onboardingDone = true
-        onboardingDone = true
-    }
+    override fun onCleared() = stopObserving()
 
-    fun importFromUri(uri: Uri) {
-        if (busy != null) return
-        viewModelScope.launch {
-            busy = "Membaca file tema…"
-            try {
-                val theme = withContext(Dispatchers.IO) { importInternal(uri) }
-                update { listOf(theme) + it }
-                selectedId = theme.id
-                _messages.tryEmit("Tema \"${theme.title}\" ditambahkan ke koleksi")
-            } catch (e: MtzParser.InvalidMtzException) {
-                _messages.tryEmit(e.message ?: "File tidak valid")
-            } catch (e: Exception) {
-                _messages.tryEmit("Gagal mengimpor: ${e.localizedMessage ?: e.javaClass.simpleName}")
-            } finally {
-                busy = null
-            }
-        }
-    }
-
-    /** Progres pemasangan untuk animasi loading (null = tidak sedang memasang). */
-    data class InstallProgress(val theme: MtzTheme, val step: Int, val done: Boolean = false, val failed: Boolean = false)
-
-    var installProgress by mutableStateOf<InstallProgress?>(null)
+    // ---------- Impor ----------
+    var selected by mutableStateOf<MtzTheme?>(null)
+        private set
+    var report by mutableStateOf<MtzTools.Report?>(null)
+        private set
+    var picked by mutableStateOf<Set<ThemePart>>(emptySet())
         private set
 
-    fun install(theme: MtzTheme) {
-        if (busy != null || installProgress != null) return
-        selectedId = null // tutup panel detail agar animasi pemasangan terlihat penuh
-        viewModelScope.launch {
-            installProgress = InstallProgress(theme, 0)
+    fun importFile(uri: Uri) = work("Membaca file tema…") {
+        val name = displayName(uri)
+        val theme = withContext(Dispatchers.IO) {
+            val tmp = File(ctx.cacheDir, "impor.mtz")
             try {
-                val ctx = getApplication<Application>()
-                delay(500) // beri waktu animasi tampil
-                val exported = withContext(Dispatchers.IO) { ThemeInstaller.exportToPublic(ctx, theme) }
-                installProgress = InstallProgress(theme, 1)
-                delay(if (themeAutoApply) 1100 else 450)
-                installProgress = InstallProgress(theme, 2)
-                delay(if (themeAutoApply) 1300 else 350)
-                val r = ThemeInstaller.launchApply(ctx, exported)
-                val ok = r !is ThemeInstaller.LaunchResult.ManualImportNeeded
-                installProgress = InstallProgress(theme, 3, done = ok, failed = !ok)
-                delay(if (ok) 700 else 900)
-                when (r) {
-                    ThemeInstaller.LaunchResult.Applied ->
-                        _messages.tryEmit("Membuka Tema untuk menerapkan \"${theme.title}\"")
-                    is ThemeInstaller.LaunchResult.HandedOff ->
-                        _messages.tryEmit("File diteruskan ke ${r.via}. Pilih aplikasi Tema lalu ketuk Terapkan")
-                    is ThemeInstaller.LaunchResult.ManualImportNeeded -> {
-                        manualHelpTheme = theme
-                        manualHelp = r
-                    }
-                }
-                if (ok) {
-                    awaitingReturnFor = theme
-                    val now = System.currentTimeMillis()
-                    update { list ->
-                        list.map {
-                            if (it.id == theme.id) it.copy(lastInstalledAt = now, installCount = it.installCount + 1) else it
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                _messages.tryEmit("Gagal memasang: ${e.localizedMessage ?: e.javaClass.simpleName}")
+                val input = ctx.contentResolver.openInputStream(uri) ?: error("File tidak bisa dibuka")
+                input.use { src -> tmp.outputStream().use { src.copyTo(it) } }
+                register(tmp, name)
             } finally {
-                installProgress = null
+                tmp.delete()
+            }
+        }
+        save(listOf(theme) + themes)
+        log("Impor ${theme.title} (${name ?: "?"})")
+        show(theme)
+    }
+
+    fun show(theme: MtzTheme) {
+        selected = theme
+        report = null
+        picked = emptySet()
+        open(Screen.DETAIL)
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { MtzTools.inspect(File(theme.filePath)) }
+            if (selected?.id == theme.id) {
+                report = r
+                picked = r.parts
             }
         }
     }
 
-    /** Serahkan tema ke aplikasi pemasang lain (MTZ Studio, HyperTheme, dll). */
-    fun installWithOtherApp(theme: MtzTheme) {
-        if (busy != null) return
-        viewModelScope.launch {
-            busy = "Menyiapkan file…"
-            try {
-                val ctx = getApplication<Application>()
-                val exported = withContext(Dispatchers.IO) { ThemeInstaller.exportToPublic(ctx, theme) }
-                if (!ThemeInstaller.openWithOtherApp(ctx, exported)) {
-                    _messages.tryEmit("Belum ada aplikasi pemasang lain di HP ini")
-                }
-            } catch (e: Exception) {
-                _messages.tryEmit("Gagal menyiapkan file: ${e.localizedMessage ?: e.javaClass.simpleName}")
-            } finally {
-                busy = null
-            }
-        }
-    }
-
-    fun diagnosticsReport(): String = ThemeInstaller.diagnose(getApplication())
-
-    fun installedHelpers(): List<String> = ThemeInstaller.installedHelpers(getApplication())
-
-    fun toggleFavorite(theme: MtzTheme) {
-        update { list -> list.map { if (it.id == theme.id) it.copy(favorite = !it.favorite) else it } }
+    fun togglePart(p: ThemePart) {
+        picked = if (p in picked) picked - p else picked + p
     }
 
     fun delete(theme: MtzTheme) {
-        File(theme.filePath).delete()
-        theme.previewPath?.let { File(it).delete() }
-        theme.extraPreviews.forEach { File(it).delete() }
-        if (selectedId == theme.id) selectedId = null
-        update { list -> list.filterNot { it.id == theme.id } }
-        _messages.tryEmit("\"${theme.title}\" dihapus dari koleksi")
+        (listOf(theme.filePath) + listOfNotNull(theme.previewPath) + theme.extraPreviews).forEach { File(it).delete() }
+        save(themes.filterNot { it.id == theme.id })
+        log("Hapus ${theme.title}")
+        back()
+        say("${theme.title} dihapus dari koleksi")
     }
 
-    private fun update(transform: (List<MtzTheme>) -> List<MtzTheme>) {
-        val next = transform(_themes.value)
-        _themes.value = next
-        store.save(next)
-    }
+    // ---------- Pasang ----------
+    var install by mutableStateOf<InstallState?>(null)
+        private set
+    private var routes: List<ThemeInstaller.Route> = emptyList()
+    private var routeIndex by mutableIntStateOf(0)
 
-    private fun importInternal(uri: Uri): MtzTheme {
-        val ctx = getApplication<Application>()
-        val tmp = File(ctx.cacheDir, "import_${System.nanoTime()}.mtz")
-        try {
-            val input = ctx.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("Tidak bisa membuka file")
-            input.use { src -> tmp.outputStream().use { src.copyTo(it) } }
-            return importFile(tmp, queryDisplayName(ctx, uri), null)
-        } finally {
-            tmp.delete()
+    fun startInstall(theme: MtzTheme, parts: Set<ThemePart>? = null) {
+        if (install?.phase == Phase.WORKING) return
+        install = InstallState(theme, partCount = parts?.size ?: 0)
+        open(Screen.INSTALL)
+        viewModelScope.launch {
+            try {
+                refresh()
+                val exported = withContext(Dispatchers.IO) {
+                    val source = File(theme.filePath)
+                    // Tema utuh dikirim apa adanya, karena sebagian versi Tema menolak file yang diubah
+                    val all = MtzTools.inspect(source)
+                    all.broken?.let { error("File rusak: $it") }
+                    if (parts == null || parts == all.parts) {
+                        ThemeInstaller.exportToPublic(ctx, theme)
+                    } else {
+                        val tmp = File(ctx.cacheDir, "sebagian.mtz")
+                        try {
+                            MtzTools.filter(source, tmp, parts)
+                            ThemeInstaller.exportToPublic(ctx, theme.copy(filePath = tmp.absolutePath))
+                        } finally {
+                            tmp.delete()
+                        }
+                    }
+                }
+                log("Siapkan ${theme.title} di ${exported.path}")
+                install = install?.copy(prepared = true)
+                routes = ThemeInstaller.routes(ctx, exported, connected) { ShellBridge.exec(method, it) }
+                routeIndex = 0
+                runRoute()
+            } catch (e: Exception) {
+                fail(e.localizedMessage ?: e.javaClass.simpleName)
+            }
         }
     }
 
-    /** Validasi + simpan file .mtz ke koleksi. Data katalog dipakai jika description.xml kosong. */
-    private fun importFile(source: File, displayName: String?, item: CatalogItem?): MtzTheme {
-        val ctx = getApplication<Application>()
-        val id = UUID.randomUUID().toString()
-        val dir = File(ctx.filesDir, "themes").apply { mkdirs() }
-        val dest = File(dir, "$id.mtz")
-        source.copyTo(dest, overwrite = true)
+    fun tryNextRoute() {
+        if (install == null) return
+        routeIndex++
+        viewModelScope.launch { runRoute() }
+    }
 
+    /** Mencoba cara mulai dari [routeIndex] sampai ada yang berhasil membuka aplikasi Tema. */
+    private suspend fun runRoute() {
+        install = install?.copy(phase = Phase.WORKING, error = null)
+        var last: String? = null
+        while (routeIndex < routes.size) {
+            val r = routes[routeIndex]
+            val err = r.run()
+            log("${r.label}: ${err ?: "aplikasi Tema terbuka"}")
+            if (err == null) {
+                install = install?.copy(phase = Phase.OPENED, routeLabel = r.label, hasNext = routeIndex < routes.lastIndex)
+                return
+            }
+            last = err
+            routeIndex++
+        }
+        fail(last ?: if (connected) "Semua cara sudah dicoba" else "Aplikasi Tema mengunci pemasangan. Hubungkan Shizuku lalu coba lagi.")
+    }
+
+    private fun fail(message: String) {
+        log("Gagal: $message")
+        install = install?.copy(phase = Phase.FAILED, error = message)
+    }
+
+    fun confirmInstalled() {
+        val t = install?.theme ?: return
+        val now = System.currentTimeMillis()
+        save(themes.map { if (it.id == t.id) it.copy(lastInstalledAt = now, installCount = it.installCount + 1) else it })
+        log("Berhasil: ${t.title} lewat ${install?.routeLabel}")
+        install = install?.copy(phase = Phase.DONE)
+    }
+
+    val lastInstalled: MtzTheme? get() = themes.filter { it.lastInstalledAt != null }.maxByOrNull { it.lastInstalledAt ?: 0 }
+
+    // ---------- Gabung ----------
+    fun merge(title: String, sources: Map<ThemePart, MtzTheme>, thenInstall: Boolean) = work("Menggabungkan tema…") {
+        val theme = withContext(Dispatchers.IO) {
+            val tmp = File(ctx.cacheDir, "gabung.mtz")
+            try {
+                MtzTools.merge(title.ifBlank { "Campuran" }, sources, tmp)
+                register(tmp, "$title.mtz").copy(sourceId = MERGED)
+            } finally {
+                tmp.delete()
+            }
+        }
+        save(listOf(theme) + themes)
+        log("Gabung ${theme.title} dari ${sources.values.map { it.title }.distinct()}")
+        if (thenInstall) startInstall(theme) else { open(Screen.THEMES); say("${theme.title} tersimpan di koleksi") }
+    }
+
+    suspend fun partsOf(theme: MtzTheme): Set<ThemePart> = withContext(Dispatchers.IO) { MtzTools.inspect(File(theme.filePath)).parts }
+
+    // ---------- Alat ----------
+    fun share(theme: MtzTheme) = work("Menyiapkan file…") {
+        val exported = withContext(Dispatchers.IO) { ThemeInstaller.exportToPublic(ctx, theme) }
+        if (!ThemeInstaller.openWithOtherApp(ctx, exported)) say("Tidak ada aplikasi untuk membagikan file")
+    }
+
+    /** Mengembalikan aplikasi Tema ke versi pabrik; hanya dipanggil setelah pengguna menyetujui dialog. */
+    fun revertThemeApp() = work("Menghapus update aplikasi Tema…") {
+        val before = themeAppVersion
+        val r = ShellBridge.exec(method, listOf("pm", "uninstall-system-updates", ThemeInstaller.THEME_MANAGER))
+        refresh()
+        log("Hapus update Tema: $before menjadi $themeAppVersion, ${r.output.take(200)}")
+        say(
+            when {
+                !themeAppUpdated && themeAppVersion != before -> "Aplikasi Tema kembali ke versi $themeAppVersion"
+                r.ok && r.output.contains("Success") -> "Selesai. Versi Tema sekarang $themeAppVersion"
+                else -> "Gagal: ${r.output.lineSequence().firstOrNull().orEmpty().take(120)}"
+            },
+        )
+    }
+
+    fun openThemeApp() {
+        if (!ThemeInstaller.openThemeManager(ctx)) say("Aplikasi Tema tidak ditemukan")
+    }
+
+    fun openThemeAppInfo() {
+        ThemeInstaller.openThemeManagerAppInfo(ctx)
+    }
+
+    var logLines by mutableStateOf(runCatching { logFile.readLines() }.getOrDefault(emptyList()))
+        private set
+
+    fun fullReport(): String = ThemeInstaller.diagnose(ctx) +
+        "\nShizuku   : $shizuku, metode $method\nVersi app : ${BuildConfig.VERSION_NAME}\n\n-- Aktivitas --\n" + logLines.joinToString("\n")
+
+    private fun log(text: String) {
+        val line = SimpleDateFormat("dd/MM HH.mm", Locale.ROOT).format(Date()) + "  " + text.replace('\n', ' ')
+        logLines = (logLines + line).takeLast(120)
+        val snapshot = logLines
+        viewModelScope.launch(Dispatchers.IO) { runCatching { logFile.writeText(snapshot.joinToString("\n")) } }
+    }
+
+    // ---------- Pembantu ----------
+    fun say(text: String) {
+        _messages.tryEmit(text)
+    }
+
+    private fun work(label: String, block: suspend () -> Unit) {
+        if (busy != null) return
+        busy = label
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                log("Galat: ${e.message}")
+                say(e.localizedMessage ?: "Terjadi kesalahan")
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    private fun save(list: List<MtzTheme>) {
+        themes = list
+        store.save(list)
+    }
+
+    private fun register(source: File, displayName: String?): MtzTheme {
+        val id = UUID.randomUUID().toString()
+        val dest = File(File(ctx.filesDir, "themes").apply { mkdirs() }, "$id.mtz")
+        source.copyTo(dest, overwrite = true)
         val meta = try {
             MtzParser.parse(dest)
         } catch (e: Exception) {
             dest.delete()
             throw e
         }
-        val previewBytes = meta.preview ?: item?.previewUrl?.let { CatalogRepository.downloadBytes(it) }
-        val previewPath = previewBytes?.let { savePreview(ctx, id, it) }
-        val extraPreviews = meta.previews.drop(1).mapIndexedNotNull { i, bytes -> savePreview(ctx, "${id}_${i + 1}", bytes) }
-
         return MtzTheme(
             id = id,
-            title = meta.title ?: item?.title ?: displayName?.substringBeforeLast('.') ?: "Tema tanpa nama",
-            author = meta.author ?: item?.author ?: "Tidak diketahui",
-            version = meta.version ?: item?.version ?: "-",
-            description = meta.description ?: item?.description.orEmpty(),
+            title = meta.title ?: displayName?.substringBeforeLast('.') ?: "Tema tanpa nama",
+            author = meta.author ?: "Tidak diketahui",
+            version = meta.version ?: "-",
+            description = meta.description.orEmpty(),
             sizeBytes = dest.length(),
             filePath = dest.absolutePath,
-            previewPath = previewPath,
-            extraPreviews = extraPreviews,
+            previewPath = meta.preview?.let { savePreview(id, it) },
+            extraPreviews = meta.previews.drop(1).mapIndexedNotNull { i, b -> savePreview("${id}_${i + 1}", b) },
             addedAt = System.currentTimeMillis(),
-            sourceId = item?.id,
         )
     }
 
-    private fun queryDisplayName(ctx: Context, uri: Uri): String? {
-        if (uri.scheme == "file") return uri.lastPathSegment
-        return runCatching {
-            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull()
-    }
+    private fun displayName(uri: Uri): String? = if (uri.scheme == "file") uri.lastPathSegment else runCatching {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()
 
-    /** Simpan pratinjau yang sudah diperkecil agar daftar tetap ringan. */
-    private fun savePreview(ctx: Context, id: String, bytes: ByteArray): String? = runCatching {
+    private fun savePreview(id: String, bytes: ByteArray): String? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         var sample = 1
         while (bounds.outHeight / sample > 1200 || bounds.outWidth / sample > 1200) sample *= 2
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: return@runCatching null
-        val dir = File(ctx.filesDir, "previews").apply { mkdirs() }
-        val out = File(dir, "$id.jpg")
+        val out = File(File(ctx.filesDir, "previews").apply { mkdirs() }, "$id.jpg")
         out.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         bmp.recycle()
         out.absolutePath
     }.getOrNull()
+
+    companion object {
+        const val MERGED = "gabungan"
+        const val FACEBOOK = "https://www.facebook.com/share/1dkTiYyxLe/"
+    }
 }
